@@ -15,6 +15,7 @@ struct ParserConfig {
     size_t arena_block_size = 65536;    // 64KB
     size_t arena_max_size = 1048576;    // 1MB
     size_t stmt_cache_capacity = 128;
+    bool mysql_backslash_escapes = true; // Set false for NO_BACKSLASH_ESCAPES.
 };
 
 template <Dialect D>

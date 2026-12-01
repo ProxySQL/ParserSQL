@@ -74,6 +74,28 @@ TEST_F(MySQLInsertTest, InsertMultiRow) {
     EXPECT_EQ(child_count(values), 2);  // two rows
 }
 
+TEST_F(MySQLInsertTest, PreservesValuesAndBooleanSourceSpans) {
+    for (const std::string keyword : {"VALUE", "VaLuEs"}) {
+        const std::string sql = "INSERT INTO t (enabled) " + keyword + " (TrUe), (FaLsE)";
+        auto result = parser.parse(sql.data(), sql.size());
+        ASSERT_TRUE(result.ok());
+        ASSERT_NE(result.ast, nullptr);
+        const auto* values = find_child(result.ast, NodeType::NODE_VALUES_CLAUSE);
+        ASSERT_NE(values, nullptr);
+        EXPECT_EQ(values->source_ptr, sql.data() + sql.find(keyword));
+        EXPECT_EQ(values->source_len, keyword.size());
+        ASSERT_EQ(child_count(values), 2);
+        auto* literal = values->first_child->first_child;
+        ASSERT_NE(literal, nullptr);
+        EXPECT_EQ(literal->source_ptr, sql.data() + sql.find("TrUe"));
+        EXPECT_EQ(literal->source_len, 4u);
+        literal = values->first_child->next_sibling->first_child;
+        ASSERT_NE(literal, nullptr);
+        EXPECT_EQ(literal->source_ptr, sql.data() + sql.find("FaLsE"));
+        EXPECT_EQ(literal->source_len, 5u);
+    }
+}
+
 TEST_F(MySQLInsertTest, InsertTableRef) {
     auto r = parser.parse("INSERT INTO mydb.users (id) VALUES (1)", 39);
     EXPECT_EQ(r.status, ParseResult::OK);

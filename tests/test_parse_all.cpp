@@ -57,6 +57,29 @@ TEST(ParseAll, MySqlEscapesAndVariables) {
     EXPECT_FALSE(batch.statements[1].result.has_user_variables);
 }
 
+TEST(ParseAll, MySqlNoBackslashEscapesAppliesToAllScans) {
+    ParserConfig config;
+    config.mysql_backslash_escapes = false;
+    Parser<Dialect::MySQL> parser(config);
+    Parser<Dialect::MySQL> default_parser;
+    const std::string first_statements[] = {R"(SELECT 'a\', @x)", R"(SELECT "a\", @x)"};
+    for (const auto& first : first_statements) {
+        const auto result = parser.parse(first.data(), first.size());
+        ASSERT_TRUE(result.ok());
+        EXPECT_TRUE(result.full_input);
+        EXPECT_TRUE(result.has_user_variables);
+        EXPECT_FALSE(default_parser.parse(first.data(), first.size()).full_input);
+
+        const auto sql = first + "; SELECT 2";
+        const auto batch = parser.parse_all(sql.data(), sql.size());
+        ASSERT_TRUE(batch.ok());
+        ASSERT_EQ(batch.statements.size(), 2u);
+        EXPECT_EQ(batch.statements[0].source.len, first.size() + 1);
+        EXPECT_TRUE(batch.statements[0].result.has_user_variables);
+        EXPECT_FALSE(batch.statements[1].result.has_user_variables);
+    }
+}
+
 TEST(ParseAll, UnknownStatementsDoNotMakeSuccessfulBatch) {
     Parser<Dialect::PostgreSQL> parser;
     std::string sql = "SELECT 1; gibberish; SELECT 2";

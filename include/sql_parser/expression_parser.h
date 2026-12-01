@@ -564,7 +564,7 @@ private:
             case TokenType::TK_TRUE:
             case TokenType::TK_FALSE: {
                 tok_.skip();
-                return make_node(arena_, NodeType::NODE_LITERAL_INT, t.text);
+                return make_node_from_token(arena_, NodeType::NODE_LITERAL_INT, t);
             }
             case TokenType::TK_DEFAULT: {
                 tok_.skip();
