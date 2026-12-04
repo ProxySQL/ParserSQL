@@ -20,7 +20,10 @@ namespace sql_parser {
 template <Dialect D>
 Parser<D>::Parser(const ParserConfig& config)
     : arena_(config.arena_block_size, config.arena_max_size),
-      stmt_cache_(config.stmt_cache_capacity) {}
+      stmt_cache_(config.stmt_cache_capacity) {
+    if constexpr (D == Dialect::MySQL)
+        tokenizer_.set_mysql_backslash_escapes(config.mysql_backslash_escapes);
+}
 
 template <Dialect D>
 void Parser<D>::reset() {
@@ -38,6 +41,7 @@ ParseResult Parser<D>::parse(const char* sql, size_t len) {
     bool has_user_variables = false;
     if constexpr (D == Dialect::MySQL) {
         Tokenizer<D> detector;
+        detector.set_mysql_backslash_escapes(tokenizer_.mysql_backslash_escapes());
         detector.reset(sql, len);
         while (detector.next_token().type != TokenType::TK_EOF) {}
         has_user_variables = detector.has_user_variables();
@@ -61,6 +65,8 @@ BatchParseResult Parser<D>::parse_all(const char* sql, size_t len) {
     size_t cursor = 0;
     while (cursor < len) {
         Tokenizer<D> scanner;
+        if constexpr (D == Dialect::MySQL)
+            scanner.set_mysql_backslash_escapes(tokenizer_.mysql_backslash_escapes());
         scanner.reset(sql + cursor, len - cursor);
         Token first = scanner.next_token();
         if (first.type == TokenType::TK_SEMICOLON) {

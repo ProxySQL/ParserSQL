@@ -34,6 +34,9 @@ public:
     bool has_user_variables() const { return has_user_variables_; }
     StringRef error_source() const { return error_source_; }
 
+    void set_mysql_backslash_escapes(bool enabled) { mysql_backslash_escapes_ = enabled; }
+    bool mysql_backslash_escapes() const { return mysql_backslash_escapes_; }
+
     // Hook for parser-level (non-tokenizer) errors -- when the parser
     // detects clearly invalid input (e.g. `SET = X`, `SET x = ;`,
     // `SET x = ,foo`) it can flag the error so the eventual ParseResult
@@ -89,6 +92,7 @@ private:
     bool has_error_ = false;
     bool has_fatal_error_ = false;
     bool has_user_variables_ = false;
+    bool mysql_backslash_escapes_ = true;
     uint32_t paren_depth_ = 0;
     const char* first_open_paren_ = nullptr;
     StringRef error_source_;
@@ -356,7 +360,7 @@ private:
                 }
                 break;  // end of string
             }
-            if (*cursor_ == '\\' && (D == Dialect::MySQL || escape_prefix)) {
+            if (*cursor_ == '\\' && ((D == Dialect::MySQL && mysql_backslash_escapes_) || escape_prefix)) {
                 ++cursor_;  // skip escaped char
                 if (cursor_ < end_) ++cursor_;
             } else {
@@ -385,7 +389,7 @@ private:
                 }
                 break;
             }
-            if (*cursor_ == '\\') {
+            if (*cursor_ == '\\' && mysql_backslash_escapes_) {
                 ++cursor_;
                 if (cursor_ < end_) ++cursor_;
             } else {
