@@ -305,8 +305,11 @@ Supported COPY forms include table/column lists, query `TO`, `FROM ... WHERE`,
 and modern parenthesized options: FORMAT, FREEZE, DELIMITER, NULL, DEFAULT,
 HEADER, QUOTE, ESCAPE, FORCE_ARRAY, FORCE_QUOTE, FORCE_NOT_NULL, FORCE_NULL,
 ENCODING, ON_ERROR, REJECT_LIMIT and LOG_VERBOSITY. Query operands use the supported
-SELECT/TABLE/VALUES grammar. Legacy COPY option syntax and DML query operands
-are not implemented. Unsupported tails must not be treated as complete input.
+SELECT/TABLE/VALUES grammar. The old-style option syntax (options after the
+endpoint, without parentheses) reads BINARY, CSV, JSON, HEADER, DELIMITER and
+NULL; its other options (QUOTE, ESCAPE, FORCE QUOTE, FORCE NOT NULL, FREEZE,
+ENCODING) and DML query operands are not implemented. Unsupported tails must
+not be treated as complete input.
 Option compatibility, privileges and data conversion remain server concerns.
 
 The new `StmtType::COPY` and `StmtType::RELEASE_SAVEPOINT` values are appended;

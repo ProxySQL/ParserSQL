@@ -187,6 +187,34 @@ to them. They were corrected in the same change; each case is in
 | `SET SCHEMA DEFAULT` | accepted | rejected: `DEFAULT` belongs to `SET NAMES` |
 | option values of `REINDEX` and `CLUSTER` | no `U&'...'` string | accepted |
 
+## Changes for existing users of the tree
+
+Most of this work adds statements, nodes and flags that did not exist. Two
+changes alter what a consumer already received for input it already parsed:
+
+**`SET` clause of `CREATE FUNCTION` and `CREATE PROCEDURE`.** The clause is
+read by the rule of `ALTER FUNCTION` now, and its values have the tree of that
+rule:
+
+| | Before | Now |
+| --- | --- | --- |
+| a word or a number as the value (`SET search_path = a, b`, `SET work_mem = 64`, `SET x = 1.5`) | a DDL-syntax node holding the text | `NODE_IDENTIFIER`, `NODE_LITERAL_INT`, `NODE_LITERAL_FLOAT`; a string stays `NODE_LITERAL_STRING` |
+| `SET name TO DEFAULT`, `SET name TO NULL` | the word as the one element of the value list | the word as a syntax child of the clause, without a list |
+| AST digest | numbers kept: `... SET work_mem = 64 AS ?` | numbers replaced: `... SET work_mem = ? AS ?` |
+| a quoted word as the value (`SET search_path = "A b"`) | emitted without its quotes | emitted with them |
+| a reserved word as the value (`SET x = select`), `DEFAULT, 1`, `NULL, 1` | accepted | rejected, as on the server |
+
+**`SET TIME ZONE`.** The tree is the one it was, a `NODE_VAR_ASSIGNMENT` to
+`timezone`, with `FLAG_SET_PG_TIME_ZONE` added. The statement is emitted as
+written (`SET TIME ZONE 'UTC'`) instead of as `SET timezone = 'UTC'`, its AST
+digest is `SET TIME ZONE ?` instead of `SET timezone = ?`, and an expression
+as the zone is rejected. See "Predicates and SET forms with their own nodes".
+
+`BETWEEN SYMMETRIC` and the `IS` predicates were parsed only in part before
+(no complete tree), so their nodes replace nothing a consumer could rely on.
+`IGNORE` and `RESPECT` as labels without `AS` are rejected, as described under
+"Keywords".
+
 ## Not covered
 
 - **Semantic checks.** The parser accepts what the server's raw parser
@@ -221,8 +249,23 @@ to them. They were corrected in the same change; each case is in
   server requires a string constant: `SET NAMES utf8`, `SET SCHEMA public`
   and `SET SCHEMA NULL` are accepted. Unchanged. (`DEFAULT` is valid for
   `SET NAMES` only, on the server and here.)
-- **`U&'...'` strings as option values** of `VACUUM`, `EXPLAIN` and `COPY`
-  are not read. Unchanged.
+- **`U&'...'` strings** are not read as the value of a setting, in `SET x =
+  U&'a'`, in `SET ROLE` and `SET SESSION AUTHORIZATION`, in the `SET` clause
+  of `ALTER SYSTEM`, `ALTER ROLE`, `ALTER DATABASE`, `CREATE FUNCTION` and
+  `ALTER FUNCTION`, nor as the string of an interval zone (`SET TIME ZONE
+  INTERVAL U&'1' HOUR`) or as an option value of `VACUUM`, `EXPLAIN` and
+  `COPY`. `SET TIME ZONE`, `SET NAMES` and `SET SCHEMA` read them. Unchanged
+  where the statement was parsed before.
+- **Two cases accepted that the server rejects**, found while checking this
+  work and left as they were. A function named by a keyword that cannot be a
+  function name without quotes (`time`, `timestamp`, `interval`, `int`,
+  `coalesce`, ...) is accepted with an argument list in `ALTER` and `DROP
+  FUNCTION`, `PROCEDURE` and `ROUTINE`: `ALTER ROUTINE time() IMMUTABLE`.
+  And a trailing `LIKE`, `ILIKE` or `SIMILAR` after a predicate that ends in
+  an operand is read as a column label: `SELECT 1 BETWEEN 1 AND 2 LIKE`,
+  `SELECT 'a' LIKE 'b' LIKE`. The server reads the word as the operator and
+  reports a syntax error; after any other expression (`SELECT 1 LIKE`) the
+  word is a label there too.
 - **String constants over several lines** (`'a'` newline `'b'` as one
   constant) are not joined, in the new statements as elsewhere.
 - **Execution.** The local engine and the parameterizer refuse the new
