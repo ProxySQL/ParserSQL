@@ -1,6 +1,7 @@
 #include <benchmark/benchmark.h>
 #include "sql_parser/parser.h"
 #include "sql_parser/emitter.h"
+#include "sql_parser/mysql_statement_shape.h"
 
 #include <chrono>
 #include <vector>
@@ -116,6 +117,20 @@ static void BM_Select_Simple(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_Select_Simple);
+
+static void BM_MySQLStatementShape(benchmark::State& state) {
+    constexpr std::string_view queries[] = {
+        "SELECT col FROM t WHERE id = 1",
+        "UPDATE t SET payload = 'new' WHERE id = ?",
+        "SELECT COUNT(*) FROM t WHERE id IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)"
+    };
+    const auto sql = queries[state.range(0)];
+    for (auto _ : state) {
+        auto shape = scan_mysql_statement_shape(sql, {}, 32);
+        benchmark::DoNotOptimize(shape);
+    }
+}
+BENCHMARK(BM_MySQLStatementShape)->Arg(0)->Arg(1)->Arg(2);
 
 static void BM_Select_MultiColumn(benchmark::State& state) {
     Parser<Dialect::MySQL> parser;

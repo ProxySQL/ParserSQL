@@ -314,6 +314,25 @@ auto report = recovery.recover();
 - **Parallel shard I/O** — optional thread pool for parallel remote-scan open, useful for scatter queries with many shards.
 - **Plan cache** — bounded LRU of (SQL → parsed plan) per Session.
 
+### Statement shape and slots
+
+The parser provides a generic statement-shape and slot API for callers that
+route, cache or rewrite statements. `scan_mysql_statement_shape()`
+(`mysql_statement_shape.h`) preserves the original SQL around typed literal
+and parameter slots. `parse_mysql_statement()` (`parser.h`) returns the parse
+tree together with that shape. A unary minus written directly before a
+numeric literal is part of the literal's slot, so `id=5` and `id=-5` have one
+shape and the slot text carries the sign; a binary minus (`10-1`, `a-1`), a
+minus before a parameter or a parenthesized expression, and a minus that
+follows another minus stay outside the slot (see `mysql_statement_shape.h`).
+The parse tree is unchanged: it still applies the minus to the literal, so a
+caller that maps tree literals to slots finds a negative literal's slot one
+byte before its digits. `decode_mysql_string_literal()`
+(`mysql_string_literal.h`) decodes a string slot under the caller's SQL quote
+and escape mode. Routing and rewriting decisions are not part of the parser:
+they belong to the caller, which uses the parse tree, the statement shape and
+the digest.
+
 ### Transaction layer
 
 - **`LocalTransactionManager`** — in-memory transactions for local data sources (undo log, savepoints).
@@ -350,6 +369,7 @@ owning copies, subtree replacement and context-aware parameterization.
 - **Array / tuple / field-access expressions:** `ARRAY[1,2,3][2]`, `(row).field`, `ROW(...)`
 - **Query reconstruction:** Parse → modify AST → emit valid SQL (round-trip)
 - **Digest:** Normalize for fingerprinting (literals → `?`, IN-list collapse, keyword upper-case) + 64-bit FNV-1a hash
+- **MySQL statement shape:** `scan_mysql_statement_shape()` preserves the original SQL around typed literal and parameter slots, so list lengths and `VALUES` row counts are retained. The slot of a negative numeric literal includes its unary minus. The caller supplies the SQL quote and escape mode and a slot limit. Shape equality identifies a candidate for reuse. The caller also checks slot classes, pinned values, and session context.
 - **Prepared-statement cache:** LRU keyed by SQL text; one parser arena per cached plan
 - **Tier 2 classification** for all other statements (DDL, transactions, SHOW, GRANT, ...)
 
@@ -443,7 +463,7 @@ include/sql_engine/           Engine
     durable_txn_log.h  transaction_recovery.h
     datetime_parse.h  thread_pool.h  engine_limits.h
 
-src/sql_parser/               arena.cpp, parser.cpp
+src/sql_parser/               arena.cpp, parser.cpp, mysql_statement_shape.cpp
 src/sql_engine/               function_registry.cpp, in_memory_catalog.cpp,
                               datetime_parse.cpp, mysql_remote_executor.cpp,
                               pgsql_remote_executor.cpp, multi_remote_executor.cpp
