@@ -28,6 +28,8 @@ class PgQueryClauses {
             case NodeType::NODE_IS_NOT_NULL:
             case NodeType::NODE_IN_LIST:
             case NodeType::NODE_BETWEEN:
+            case NodeType::NODE_PG_BETWEEN:
+            case NodeType::NODE_PG_IS_PREDICATE:
             case NodeType::NODE_PG_TIME_ZONE:
             case NodeType::NODE_PG_QUANTIFIED_OPERAND: return false;
             default: return true;

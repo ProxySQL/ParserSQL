@@ -311,7 +311,10 @@ private:
                 sb_.append(" SEPARATOR "); emit_mysql_syntax_string(node->first_child); break;
             case NodeType::NODE_IS_NULL:         emit_is_null(node); break;
             case NodeType::NODE_IS_NOT_NULL:     emit_is_not_null(node); break;
-            case NodeType::NODE_BETWEEN:         emit_between(node); break;
+            case NodeType::NODE_BETWEEN:
+            case NodeType::NODE_PG_BETWEEN:      emit_between(node, false); break;
+            case NodeType::NODE_PG_IS_PREDICATE:
+                emit_node(node->first_child); sb_.append_char(' '); emit_value(node); break;
             case NodeType::NODE_IN_LIST:         emit_in_list(node); break;
             case NodeType::NODE_CASE_WHEN:       emit_case_when(node); break;
             case NodeType::NODE_TUPLE:           emit_tuple(node); break;
@@ -888,6 +891,17 @@ private:
     // value child per list element; MySQL assignments have exactly one.
     void emit_var_assignment(const AstNode* node) {
         const AstNode* target = node->first_child;
+        if constexpr (D == Dialect::PostgreSQL) {
+            // [scope] TIME ZONE value / [scope] XML OPTION value: the target
+            // holds the optional scope, then the setting's name.
+            if (node->flags & (FLAG_SET_PG_TIME_ZONE | FLAG_SET_PG_XML_OPTION)) {
+                const AstNode* scope = target ? target->first_child : nullptr;
+                if (scope && scope->next_sibling) { emit_node(scope); sb_.append_char(' '); }
+                sb_.append(node->flags & FLAG_SET_PG_TIME_ZONE ? "TIME ZONE " : "XML OPTION ");
+                if (target && target->next_sibling) emit_node(target->next_sibling);
+                return;
+            }
+        }
         if (target) emit_node(target);
         sb_.append(" = ");
         for (const AstNode* rhs = target ? target->next_sibling : nullptr;
@@ -1792,8 +1806,8 @@ private:
                 emit_not_in_list(child);
                 return;
             }
-            if (child->type == NodeType::NODE_BETWEEN) {
-                emit_not_between(child);
+            if (child->type == NodeType::NODE_BETWEEN || child->type == NodeType::NODE_PG_BETWEEN) {
+                emit_between(child, true);
                 return;
             }
             if (child->type == NodeType::NODE_BINARY_OP &&
@@ -1899,12 +1913,15 @@ private:
         sb_.append(" IS NOT NULL");
     }
 
-    void emit_between(const AstNode* node) {
+    // [NOT] BETWEEN [SYMMETRIC | ASYMMETRIC] low AND high; the keyword is the
+    // value of a NODE_PG_BETWEEN.
+    void emit_between(const AstNode* node, bool negated) {
         const AstNode* expr = node->first_child;
         const AstNode* low = expr ? expr->next_sibling : nullptr;
         const AstNode* high = low ? low->next_sibling : nullptr;
         if (expr) emit_node(expr);
-        sb_.append(" BETWEEN ");
+        sb_.append(negated ? " NOT BETWEEN " : " BETWEEN ");
+        if (node->type == NodeType::NODE_PG_BETWEEN) { emit_value(node); sb_.append_char(' '); }
         if (low) emit_node(low);
         sb_.append(" AND ");
         if (high) emit_node(high);
@@ -1973,17 +1990,6 @@ private:
             }
         }
         sb_.append_char(')');
-    }
-
-    void emit_not_between(const AstNode* node) {
-        const AstNode* expr = node->first_child;
-        const AstNode* low = expr ? expr->next_sibling : nullptr;
-        const AstNode* high = low ? low->next_sibling : nullptr;
-        if (expr) emit_node(expr);
-        sb_.append(" NOT BETWEEN ");
-        if (low) emit_node(low);
-        sb_.append(" AND ");
-        if (high) emit_node(high);
     }
 
     void emit_not_binary_op(const AstNode* node) {

@@ -1995,6 +1995,14 @@ private:
                         node->add_child(right);
                         return node;
                     }
+                    if (const char* predicate = pg_is_predicate(is_not)) {
+                        if (left->type == NodeType::NODE_ASTERISK) return syntax_error();
+                        AstNode* node = make_node(arena_, NodeType::NODE_PG_IS_PREDICATE,
+                            StringRef{predicate, static_cast<uint32_t>(std::strlen(predicate))});
+                        if (!node) return syntax_error();
+                        node->add_child(left);
+                        return node;
+                    }
                 }
                 if (tok_.peek().type == TokenType::TK_NULL) {
                     tok_.skip();
@@ -2210,10 +2218,50 @@ private:
         return node;
     }
 
+    // The keyword after IS [NOT] of a PostgreSQL predicate with one operand,
+    // consumed; null when the next tokens are none of them. The value is the
+    // predicate's canonical spelling.
+    const char* pg_is_predicate(bool negated) {
+        if (keyword(tok_.peek(), "UNKNOWN")) {
+            tok_.skip(); return negated ? "IS NOT UNKNOWN" : "IS UNKNOWN";
+        }
+        if (keyword(tok_.peek(), "DOCUMENT")) {
+            tok_.skip(); return negated ? "IS NOT DOCUMENT" : "IS DOCUMENT";
+        }
+        if (keyword(tok_.peek(), "NORMALIZED")) {
+            tok_.skip(); return negated ? "IS NOT NORMALIZED" : "IS NORMALIZED";
+        }
+        // IS [NOT] { NFC | NFD | NFKC | NFKD } NORMALIZED
+        static constexpr const char* forms[][3] = {
+            {"NFC", "IS NFC NORMALIZED", "IS NOT NFC NORMALIZED"},
+            {"NFD", "IS NFD NORMALIZED", "IS NOT NFD NORMALIZED"},
+            {"NFKC", "IS NFKC NORMALIZED", "IS NOT NFKC NORMALIZED"},
+            {"NFKD", "IS NFKD NORMALIZED", "IS NOT NFKD NORMALIZED"},
+        };
+        for (const auto& form : forms) {
+            if (!keyword(tok_.peek(), form[0])) continue;
+            auto lookahead = tok_; lookahead.skip();
+            if (!keyword(lookahead.peek(), "NORMALIZED")) return nullptr;
+            tok_.skip(); tok_.skip();
+            return form[negated ? 2 : 1];
+        }
+        return nullptr;
+    }
+
     // BETWEEN low AND high
     AstNode* parse_between(AstNode* left) {
         AstNode* node = make_node(arena_, NodeType::NODE_BETWEEN);
         if (!node) return syntax_error();
+        if constexpr (D == Dialect::PostgreSQL) {
+            // BETWEEN { SYMMETRIC | ASYMMETRIC }: a node of its own, the
+            // keyword as its value.
+            const bool symmetric = keyword(tok_.peek(), "SYMMETRIC");
+            if (symmetric || keyword(tok_.peek(), "ASYMMETRIC")) {
+                tok_.skip();
+                node->type = NodeType::NODE_PG_BETWEEN;
+                node->set_value(symmetric ? StringRef{"SYMMETRIC", 9} : StringRef{"ASYMMETRIC", 10});
+            }
+        }
         node->add_child(left);
         // x BETWEEN low AND high: both bounds and the AND are required.
         AstNode* low = parse(Precedence::COMPARISON);

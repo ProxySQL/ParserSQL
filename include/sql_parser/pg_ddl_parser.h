@@ -170,7 +170,8 @@ private:
         return root && walk_subtree(root, [](const AstNode* n, const AstNode*) {
             if (n->type == NodeType::NODE_ASTERISK || n->type == NodeType::NODE_IS_NULL ||
                 n->type == NodeType::NODE_IS_NOT_NULL || n->type == NodeType::NODE_IN_LIST ||
-                n->type == NodeType::NODE_BETWEEN || n->type == NodeType::NODE_PG_TIME_ZONE ||
+                n->type == NodeType::NODE_BETWEEN || n->type == NodeType::NODE_PG_BETWEEN ||
+                n->type == NodeType::NODE_PG_TIME_ZONE ||
                 n->type == NodeType::NODE_PG_QUANTIFIED_OPERAND) return WalkStep::Stop;
             // DEFAULT belongs to a_expr, not b_expr. Do not descend into independent
             // full expressions in parentheses/functions, where the native grammar

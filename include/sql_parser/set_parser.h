@@ -152,6 +152,15 @@ private:
                     }
                 }
             }
+            if constexpr (D == Dialect::PostgreSQL) {
+                // SET SESSION TIME ZONE ... / SET SESSION XML OPTION ...
+                AstNode* special = nullptr;
+                if (parse_pg_special_assignment_(&scope_tok, special)) {
+                    if (!special) return nullptr;
+                    root->add_child(special);
+                    return root;
+                }
+            }
             // Not TRANSACTION -- it's SET <scope> var = expr
             AstNode* assignment = parse_variable_assignment(&scope_tok);
             if (assignment) root->add_child(assignment);
@@ -280,52 +289,14 @@ private:
             }
         }
 
-        // PostgreSQL: SET TIME ZONE <value>
-        // Per the PG docs this is an alias for SET TimeZone = <value>. The
-        // tokenizer has no dedicated TK_TIME / TK_ZONE keywords so the lookahead
-        // matches identifier text case-insensitively. <value> can be a string
-        // literal, DEFAULT, LOCAL, an interval expression, or any other
-        // expression accepted by ExpressionParser.
+        // PostgreSQL: SET TIME ZONE <value> and SET XML OPTION <value>, the
+        // SQL-standard spellings of SET timezone / SET xmloption.
         if constexpr (D == Dialect::PostgreSQL) {
-            if (next.type == TokenType::TK_IDENTIFIER && next.text.equals_ci("TIME", 4)) {
-                tok_.skip();
-                Token zone = tok_.peek();
-                if (zone.type == TokenType::TK_IDENTIFIER && zone.text.equals_ci("ZONE", 4)) {
-                    tok_.skip();
-                    AstNode* assignment = make_node(arena_, NodeType::NODE_VAR_ASSIGNMENT);
-                    AstNode* target = make_node(arena_, NodeType::NODE_VAR_TARGET);
-                    if (!assignment || !target) return nullptr;
-                    // Synthetic variable name; string literal lives in static storage.
-                    target->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER,
-                        StringRef{"timezone", 8}));
-                    assignment->add_child(target);
-                    Token rhs_tok = tok_.peek();
-                    if (rhs_tok.type == TokenType::TK_DEFAULT ||
-                        rhs_tok.type == TokenType::TK_LOCAL) {
-                        tok_.skip();
-                        assignment->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, rhs_tok.text));
-                    } else {
-                        // The native interval expression retains its amount,
-                        // precision and complete validated field qualifier.
-                        AstNode* rhs = expr_parser_.parse();
-                        if (!rhs) return nullptr;
-                        if (rhs->type == NodeType::NODE_PG_INTERVAL && rhs->first_child) {
-                            // Keep the original RHS span alongside typed amount
-                            // and qualifier children; value remains the INTERVAL
-                            // prefix used by the ordinary expression emitter.
-                            const AstNode* amount = rhs->first_child;
-                            const StringRef tail = amount->next_sibling
-                                ? amount->next_sibling->value() : amount->source();
-                            rhs->set_source({rhs_tok.source.ptr, static_cast<uint32_t>(
-                                tail.ptr + tail.len - rhs_tok.source.ptr)});
-                        }
-                        assignment->add_child(rhs);
-                    }
-                    root->add_child(assignment);
-                    return root;
-                }
-                // TIME without ZONE is not a valid PG SET form.
-                return nullptr;
+            AstNode* special = nullptr;
+            if (parse_pg_special_assignment_(nullptr, special)) {
+                if (!special) return nullptr;
+                root->add_child(special);
+                return root;
             }
         }
 
@@ -411,11 +382,151 @@ private:
             if (!root->first_child) return nullptr;
             return root;
         }
+        AstNode* special = nullptr;
+        if (parse_pg_special_assignment_(&scope_tok, special)) {
+            if (!special) return nullptr;
+            root->add_child(special);
+            return root;
+        }
         AstNode* assignment = parse_variable_assignment(&scope_tok);
         if (assignment) root->add_child(assignment);
         if (!parse_pg_value_list_(assignment)) return nullptr;
         if (!root->first_child) return nullptr;
         return root;
+    }
+
+    // A VAR_ASSIGNMENT whose target is [scope] `name`, a name the statement
+    // does not spell (`timezone` for TIME ZONE); the caller adds the value.
+    AstNode* make_pg_named_assignment_(const Token* scope, StringRef name) {
+        AstNode* assignment = make_node(arena_, NodeType::NODE_VAR_ASSIGNMENT);
+        AstNode* target = make_node(arena_, NodeType::NODE_VAR_TARGET);
+        AstNode* variable = make_node(arena_, NodeType::NODE_IDENTIFIER, name);
+        if (!assignment || !target || !variable) return nullptr;
+        if (scope) {
+            AstNode* scope_node = make_node(arena_, NodeType::NODE_IDENTIFIER, scope->text);
+            if (!scope_node) return nullptr;
+            target->add_child(scope_node);
+        }
+        target->add_child(variable);
+        assignment->add_child(target);
+        return assignment;
+    }
+
+    AstNode* fail_at_(const Token& at) {
+        tok_.flag_error_at(at.source.ptr ? at.source : at.text);
+        return nullptr;
+    }
+
+    // PostgreSQL: SET [LOCAL | SESSION] TIME ZONE zone_value and
+    // SET [LOCAL | SESSION] XML OPTION { DOCUMENT | CONTENT }, read as the
+    // assignments they stand for (timezone, xmloption). False, with nothing
+    // consumed, when the next two words start neither; otherwise `assignment`
+    // is the node, or null for a syntax error.
+    bool parse_pg_special_assignment_(const Token* scope, AstNode*& assignment) {
+        const Token first = tok_.peek();
+        const bool time = ExpressionParser<D>::keyword(first, "TIME");
+        if (!time && !ExpressionParser<D>::keyword(first, "XML")) return false;
+        {
+            auto lookahead = tok_;
+            lookahead.skip();
+            if (!ExpressionParser<D>::keyword(lookahead.peek(), time ? "ZONE" : "OPTION")) return false;
+        }
+        tok_.skip();
+        tok_.skip();
+        assignment = time ? parse_pg_time_zone_(scope) : parse_pg_xml_option_(scope);
+        return true;
+    }
+
+    AstNode* parse_pg_xml_option_(const Token* scope) {
+        const Token value = tok_.peek();
+        const bool document = ExpressionParser<D>::keyword(value, "DOCUMENT");
+        if (!document && !ExpressionParser<D>::keyword(value, "CONTENT")) return fail_at_(value);
+        tok_.skip();
+        AstNode* assignment = make_pg_named_assignment_(scope, StringRef{"xmloption", 9});
+        AstNode* option = make_node(arena_, NodeType::NODE_IDENTIFIER,
+            document ? StringRef{"DOCUMENT", 8} : StringRef{"CONTENT", 7});
+        if (!assignment || !option) return nullptr;
+        assignment->flags |= FLAG_SET_PG_XML_OPTION;
+        assignment->add_child(option);
+        return assignment;
+    }
+
+    // HOUR, MINUTE or HOUR TO MINUTE, as words of the source text.
+    static bool pg_zone_interval_fields_(StringRef fields) {
+        Tokenizer<D> words;
+        words.reset(fields.ptr, fields.len);
+        const Token first = words.next_token();
+        const Token second = words.next_token();
+        if (second.type == TokenType::TK_EOF)
+            return ExpressionParser<D>::keyword(first, "HOUR") || ExpressionParser<D>::keyword(first, "MINUTE");
+        const Token third = words.next_token();
+        return ExpressionParser<D>::keyword(first, "HOUR") && ExpressionParser<D>::keyword(second, "TO") &&
+            ExpressionParser<D>::keyword(third, "MINUTE") && words.next_token().type == TokenType::TK_EOF;
+    }
+
+    // zone_value: a string, an identifier that is no keyword, an interval
+    // constant restricted to hours and minutes, a signed number, DEFAULT or
+    // LOCAL. Nothing else: the value is not a general expression.
+    AstNode* parse_pg_time_zone_(const Token* scope) {
+        AstNode* assignment = make_pg_named_assignment_(scope, StringRef{"timezone", 8});
+        if (!assignment) return nullptr;
+        assignment->flags |= FLAG_SET_PG_TIME_ZONE;
+        const Token rhs_tok = tok_.peek();
+        if (rhs_tok.type == TokenType::TK_DEFAULT || rhs_tok.type == TokenType::TK_LOCAL) {
+            tok_.skip();
+            AstNode* word = make_node(arena_, NodeType::NODE_IDENTIFIER, rhs_tok.text);
+            if (!word) return nullptr;
+            assignment->add_child(word);
+            return assignment;
+        }
+        AstNode* rhs = expr_parser_.parse();
+        if (!rhs) return fail_at_(rhs_tok);
+        bool valid = false;
+        switch (rhs->type) {
+            case NodeType::NODE_LITERAL_STRING:
+            case NodeType::NODE_LITERAL_UNICODE_STRING:
+                valid = true;
+                break;
+            case NodeType::NODE_IDENTIFIER:
+            case NodeType::NODE_COLUMN_REF:
+                valid = !rhs->first_child && pg_column_name(rhs_tok) && !pg_keyword(rhs_tok);
+                break;
+            case NodeType::NODE_LITERAL_INT:
+            case NodeType::NODE_LITERAL_FLOAT:
+                valid = rhs_tok.type == TokenType::TK_INTEGER || rhs_tok.type == TokenType::TK_FLOAT;
+                break;
+            case NodeType::NODE_UNARY_OP: {
+                const AstNode* number = rhs->first_child;
+                valid = (rhs->value().equals_ci("+", 1) || rhs->value().equals_ci("-", 1)) &&
+                    number && !number->first_child &&
+                    (number->type == NodeType::NODE_LITERAL_INT || number->type == NodeType::NODE_LITERAL_FLOAT) &&
+                    !number->value().equals_ci("true", 4) && !number->value().equals_ci("false", 5);
+                break;
+            }
+            case NodeType::NODE_PG_INTERVAL: {
+                // The fields, when given, are HOUR, MINUTE or HOUR TO MINUTE;
+                // a precision takes no fields.
+                const AstNode* amount = rhs->first_child;
+                const AstNode* fields = amount ? amount->next_sibling : nullptr;
+                const bool precision = rhs->value().len > 8;
+                valid = amount && ExpressionParser<D>::keyword(rhs_tok, "INTERVAL") &&
+                    (!fields || (!precision && pg_zone_interval_fields_(fields->value())));
+                if (valid) {
+                    // Keep the original RHS span alongside typed amount and
+                    // qualifier children; value remains the INTERVAL prefix
+                    // used by the ordinary expression emitter.
+                    const StringRef tail = fields ? fields->value() : amount->source();
+                    rhs->set_source({rhs_tok.source.ptr, static_cast<uint32_t>(
+                        tail.ptr + tail.len - rhs_tok.source.ptr)});
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        if (!valid) return fail_at_(rhs_tok);
+        assignment->add_child(rhs);
+        return assignment;
     }
 
     static bool is_set_transaction_scope_(const Token& tok) {
