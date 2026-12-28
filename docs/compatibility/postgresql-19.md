@@ -184,6 +184,7 @@ to them. They were corrected in the same change; each case is in
 | `SUBSTRING(a, b)` | took `FILTER` and `OVER` | takes neither, like `COALESCE` |
 | `SET` clause of `CREATE FUNCTION` and `CREATE PROCEDURE` | any keyword as a value; no `TIME ZONE`, `XML OPTION` or `RESET` | the rule `ALTER FUNCTION` uses |
 | `SET name TO DEFAULT, a` and `SET name TO a, DEFAULT` | accepted | rejected: `DEFAULT`, like `NULL`, is the whole value |
+| `SET SCHEMA DEFAULT` | accepted | rejected: `DEFAULT` belongs to `SET NAMES` |
 | option values of `REINDEX` and `CLUSTER` | no `U&'...'` string | accepted |
 
 ## Not covered
@@ -217,7 +218,9 @@ to them. They were corrected in the same change; each case is in
   `SET LOCAL NAMES`, `SET LOCAL SCHEMA` and `SET name FROM CURRENT` are not
   read. Unchanged.
 - **`SET NAMES` and `SET SCHEMA`** still take a bare word or `NULL` where the
-  server requires a string constant (or `DEFAULT`). Unchanged.
+  server requires a string constant: `SET NAMES utf8`, `SET SCHEMA public`
+  and `SET SCHEMA NULL` are accepted. Unchanged. (`DEFAULT` is valid for
+  `SET NAMES` only, on the server and here.)
 - **`U&'...'` strings as option values** of `VACUUM`, `EXPLAIN` and `COPY`
   are not read. Unchanged.
 - **String constants over several lines** (`'a'` newline `'b'` as one

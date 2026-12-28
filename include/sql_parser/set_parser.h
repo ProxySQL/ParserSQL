@@ -250,6 +250,8 @@ private:
                 target->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER,
                     StringRef{"search_path", 11}));
                 assignment->add_child(target);
+                // SET SCHEMA takes a value, not DEFAULT (that is SET NAMES).
+                if (tok_.peek().type == TokenType::TK_DEFAULT) return fail_at_(tok_.peek());
                 AstNode* rhs = expr_parser_.parse();
                 if (!rhs) return nullptr;
                 assignment->add_child(rhs);

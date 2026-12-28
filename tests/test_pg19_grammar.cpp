@@ -1000,6 +1000,15 @@ TEST(Pg19Grammar, SetTimeZone) {
     EXPECT_EQ(find(p.ast, NodeType::NODE_VAR_ASSIGNMENT)->flags, 0);
 }
 
+// SET SCHEMA takes a value; DEFAULT belongs to SET NAMES.
+TEST(Pg19Grammar, SetSchemaTakesNoDefault) {
+    expect_pg({"SET SCHEMA DEFAULT", "SET LOCAL SCHEMA DEFAULT", "SET SESSION SCHEMA DEFAULT",
+               "ALTER ROLE r SET SCHEMA DEFAULT", "ALTER FUNCTION f() SET SCHEMA DEFAULT",
+               "CREATE FUNCTION f() RETURNS int LANGUAGE sql SET SCHEMA DEFAULT AS 'select 1'"},
+              {"SET SCHEMA 'public'", "ALTER ROLE r SET SCHEMA 's'", "SET NAMES DEFAULT", "SET NAMES 'utf8'", "SET NAMES"});
+    EXPECT_EQ(emit("SET SCHEMA 'public'"), "SET search_path = 'public'");
+}
+
 // ---- Forms next to the ones above, corrected to the server's grammar ----------
 
 // The lower bound of BETWEEN is a restricted expression (b_expr): it takes
