@@ -58,7 +58,9 @@ inline bool plan_depth_exceeds(const PlanNode* root, size_t limit = kMaxEnginePl
     if (!root) return false;
     std::vector<std::pair<const PlanNode*, size_t>> pending{{root, 1}};
     while (!pending.empty()) {
-        const auto [node, depth] = pending.back();
+        // Plain variables: a lambda cannot capture a structured binding in C++17.
+        const PlanNode* const node = pending.back().first;
+        const size_t depth = pending.back().second;
         pending.pop_back();
         if (depth > limit) return true;
         const auto add = [&](const PlanNode* child) { if (child) pending.emplace_back(child, depth + 1); };
