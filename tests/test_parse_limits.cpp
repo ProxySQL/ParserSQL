@@ -112,6 +112,7 @@ std::vector<Case> pg_nested(size_t n) {
         {"is_unknown_nest", "SELECT " + nest("(", "true", " IS UNKNOWN)", n)},
         {"is_normalized_nest", "SELECT " + nest("(", "'a'", " IS NFC NORMALIZED)::text", n)},
         {"null_treatment_nest", "SELECT " + nest("lag(", "1", ") IGNORE NULLS OVER ()", n)},
+        {"between_subscript_nest", "SELECT 1 FROM a WHERE x BETWEEN " + nest("y[", "z IS NULL", "]", n) + " AND 1"},
         {"on_conflict_select_nest", "INSERT INTO a VALUES (1) ON CONFLICT (x) DO SELECT FOR UPDATE WHERE " +
             nest("(", "true", ")", n) + " RETURNING *"},
         {"publication_filter_nest", "CREATE PUBLICATION p FOR TABLE a WHERE (" + nest("(", "true", ")", n) + ")"},
@@ -236,6 +237,9 @@ std::vector<Case> pg_chains(size_t n) {
         {"between_symmetric_or_chain", "SELECT 1 FROM t WHERE a BETWEEN SYMMETRIC 1 AND 2" +
             rep(" OR a BETWEEN SYMMETRIC 1 AND 2", n)},
         {"null_treatment_list", "SELECT lag(a) IGNORE NULLS OVER ()" + rep(", lag(a) IGNORE NULLS OVER ()", n) + " FROM t"},
+        {"ignore_operator_class_list", "CREATE INDEX i ON t (f(a) ignore NULLS FIRST" + rep(", f(a) ignore NULLS FIRST", n) + ")"},
+        {"null_treatment_order_list", "SELECT 1 FROM t ORDER BY f(a) IGNORE NULLS NULLS FIRST" +
+            rep(", f(a) IGNORE NULLS NULLS FIRST", n)},
     };
 }
 

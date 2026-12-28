@@ -119,6 +119,15 @@ without `OVER`, and decides in parse analysis which functions support it; so
 does the parser. `DO SELECT` takes a lock strength only: no `OF`, `NOWAIT` or
 `SKIP LOCKED`.
 
+`IGNORE` or `RESPECT` after a call is a null treatment only when `NULLS`
+follows and the word after `NULLS` is not `FIRST` or `LAST`; the server
+decides with the same lookahead. Otherwise the word is a name for what
+follows the call. In `CREATE INDEX i ON t (f(a) ignore)` and
+`CREATE INDEX i ON t (f(a) ignore NULLS FIRST)` it is the operator class of
+the key (likewise in a partition key and in an exclusion constraint), and
+`ORDER BY f(a) IGNORE NULLS NULLS FIRST` is a null treatment followed by a
+sort order.
+
 The local engine does not execute these clauses: the plan builder refuses a
 statement that contains them, as it does for the other PostgreSQL constructs
 it has no operator for.
@@ -166,7 +175,9 @@ to them. They were corrected in the same change; each case is in
 
 | Form | Before | Now, as the server |
 | --- | --- | --- |
-| lower bound of `BETWEEN` | an expression without comparison; `COLLATE` and `AT TIME ZONE` accepted | a restricted expression (the server's `b_expr`): `1 BETWEEN 1 = 1 AND 3` and `x IS DISTINCT FROM y` as a bound are accepted; `NOT`, `COLLATE`, `AT TIME ZONE`, `LIKE`, `IN`, `IS NULL` need parentheses |
+| lower bound of `BETWEEN` | an expression without comparison; `COLLATE` and `AT TIME ZONE` accepted | a restricted expression (the server's `b_expr`): `1 BETWEEN 1 = 1 AND 3` and `x IS DISTINCT FROM y` as a bound are accepted; `NOT`, `COLLATE`, `AT TIME ZONE`, `LIKE`, `IN`, `IS NULL` and a quantified comparison (`b = ANY (c)`) need parentheses. A subscript inside the bound holds any expression (`a BETWEEN b[c IS NULL] AND e`). |
+| a subscript in an operand of `POSITION(a IN b)` or in a column default | a restricted expression, like the operand around it: `POSITION(b[c AND d] IN e)` and `DEFAULT b[c IS NULL]` rejected | any expression |
+| a quantified comparison as an operand of `POSITION` | `POSITION(a = ANY (b) IN c)` accepted | rejected; it needs parentheses |
 | a predicate after `BETWEEN` or `LIKE` | `1 BETWEEN 1 AND 2 IN (true)`, `'a' LIKE 'b' IN (true)` accepted | rejected: these rules end in an operand and do not chain with `BETWEEN`, `IN`, `LIKE`, `ILIKE`, `SIMILAR TO` or their `NOT` forms. `IN (...)` ends in a parenthesis and chains. |
 | `IS [NOT] DISTINCT FROM` followed by `IS` | `x IS DISTINCT FROM y IS NULL` accepted | rejected; the postfix tests chain (`x IS NULL IS NULL`) |
 | `WHERE CURRENT OF cursor` | accepted in the `WHERE` clauses of `ON CONFLICT`; `WHERE current = 1` rejected in `UPDATE` and `DELETE` | only in `UPDATE` and `DELETE`; a column named `current` is a condition |

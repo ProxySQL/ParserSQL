@@ -1428,11 +1428,24 @@ private:
                     filter->add_child(predicate);
                     func = filter;
                 }
-                // { IGNORE | RESPECT } NULLS (PostgreSQL 19), before OVER.
+                // { IGNORE | RESPECT } NULLS (PostgreSQL 19), before OVER. The
+                // server decides with the same lookahead: NULLS followed by
+                // FIRST or LAST belongs to a sort order, and IGNORE or RESPECT
+                // is then a name for the caller (an operator class after an
+                // index key, `f(a) ignore NULLS FIRST`), as it is when no
+                // NULLS follows.
                 const bool ignore_nulls = keyword(tok_.peek(), "IGNORE");
+                bool null_treatment = false;
                 if (ignore_nulls || keyword(tok_.peek(), "RESPECT")) {
+                    auto lookahead = tok_;
+                    lookahead.skip();
+                    if (keyword(lookahead.peek(), "NULLS")) {
+                        lookahead.skip();
+                        null_treatment = !keyword(lookahead.peek(), "FIRST") && !keyword(lookahead.peek(), "LAST");
+                    }
+                }
+                if (null_treatment) {
                     tok_.skip();
-                    if (!keyword(tok_.peek(), "NULLS")) return syntax_error();
                     tok_.skip();
                     AstNode* treatment = make_node(arena_, NodeType::NODE_PG_NULL_TREATMENT,
                         ignore_nulls ? StringRef{"IGNORE NULLS", 12} : StringRef{"RESPECT NULLS", 13});
@@ -2390,6 +2403,9 @@ private:
     static bool restricted_scalar(const AstNode* root) {
         return root && walk_subtree(root, [](const AstNode* expression, const AstNode*) {
             if (expression->type == NodeType::NODE_ASTERISK) return WalkStep::Stop;
+            // PostgreSQL: a quantified comparison (`= ANY (...)`) is no restricted expression.
+            if (D == Dialect::PostgreSQL && expression->type == NodeType::NODE_PG_QUANTIFIED_OPERAND)
+                return WalkStep::Stop;
             if (expression->type == NodeType::NODE_UNARY_OP && expression->value().equals_ci("NOT", 3)) return WalkStep::Stop;
             return expression->type == NodeType::NODE_UNARY_OP || expression->type == NodeType::NODE_BINARY_OP
                 ? WalkStep::Into : WalkStep::Over;
@@ -2766,6 +2782,14 @@ private:
 
     // Handle postfix operators: ::type, .field, [index]
     AstNode* parse_postfix(AstNode* expr) {
+        // A subscript or a type modifier is a full expression, whatever
+        // restriction applies to the operator chain around it.
+        struct Unrestricted {
+            bool& flag;
+            const bool saved;
+            explicit Unrestricted(bool& f) : flag(f), saved(f) { flag = false; }
+            ~Unrestricted() { flag = saved; }
+        } unrestricted(json_xml_restricted_);
         ParseChainDepth<D> chain(tok_);
         while (true) {
             Token t = tok_.peek();

@@ -653,6 +653,48 @@ TEST(Pg19Grammar, NullTreatmentTree) {
     EXPECT_EQ(value_of(plain->first_child), "f");
 }
 
+// IGNORE and RESPECT are a null treatment only before NULLS, and not when
+// FIRST or LAST follows that NULLS: this is a sort order, which the server
+// tells apart with the same lookahead. Anywhere else after a call they are
+// names for whoever reads on: the operator class of an index key, of a
+// partition key or of an exclusion constraint element.
+TEST(Pg19Grammar, IgnoreAndRespectAfterACallAreNamesUnlessNullTreatmentFollows) {
+    expect_pg({"CREATE INDEX i ON t (f(a) IGNORE NULLS)", "CREATE INDEX i ON t (f(a) IGNORE NULLS NULLS FIRST)",
+               "SELECT f(a) IGNORE NULLS FIRST FROM t", "SELECT f(a) IGNORE NULLS LAST FROM t",
+               "SELECT f(a) IGNORE NULLS first FROM t", "SELECT * FROM t ORDER BY f(a) IGNORE NULLS FIRST",
+               "SELECT f(a) IGNORE OVER () FROM t", "SELECT f(a) ignore FROM t"},
+              {"CREATE INDEX ON t (lower(a) ignore)", "CREATE INDEX ON t (lower(a) ignore NULLS FIRST)",
+               "CREATE INDEX i ON t (f(a) respect.ops)", "CREATE INDEX i ON t (f(a) IGNORE NULLS FIRST)",
+               "CREATE INDEX i ON t (f(a) RESPECT NULLS LAST)", "CREATE INDEX i ON t (f(a) ignore DESC NULLS LAST)",
+               "CREATE INDEX i ON t (f(a) respect (x = 1))", "CREATE TABLE t (a int) PARTITION BY RANGE (f(a) ignore)",
+               "ALTER TABLE t ADD CONSTRAINT c EXCLUDE USING gist (f(a) respect WITH &&)",
+               "SELECT * FROM t ORDER BY f(a) IGNORE NULLS NULLS FIRST",
+               "SELECT * FROM t ORDER BY f(a) RESPECT NULLS DESC NULLS LAST",
+               "SELECT f(a) IGNORE NULLS OVER (ORDER BY b NULLS FIRST) FROM t", "SELECT f(a) IGNORE NULLS AS first FROM t",
+               "SELECT f(a) IGNORE NULLS \"first\" FROM t", "SELECT array_agg(a ORDER BY f(b) IGNORE NULLS NULLS FIRST) FROM t",
+               "SELECT rank() OVER (ORDER BY f(a) IGNORE NULLS NULLS LAST) FROM t"});
+    for (const char* sql : {"CREATE INDEX ON t (lower(a) ignore)", "CREATE INDEX ON t (lower(a) ignore NULLS FIRST)",
+                            "CREATE INDEX i ON t (f(a) respect.ops)", "CREATE INDEX i ON t (f(a) IGNORE NULLS FIRST)",
+                            "CREATE INDEX i ON t (f(a) ignore DESC NULLS LAST)"}) {
+        round_trip(sql, StmtType::CREATE);
+        EXPECT_EQ(emit(sql), sql);
+    }
+    round_trip("SELECT * FROM t ORDER BY f(a) IGNORE NULLS NULLS FIRST", StmtType::SELECT);
+    EXPECT_EQ(emit("SELECT * FROM t ORDER BY f(a) IGNORE NULLS NULLS FIRST"),
+              "SELECT * FROM t ORDER BY f(a) IGNORE NULLS NULLS FIRST");
+
+    // The operator class is no null treatment in the tree; the sort key is one.
+    Parser<Dialect::PostgreSQL> parser;
+    const std::string index = "CREATE INDEX i ON t (f(a) IGNORE NULLS FIRST)";
+    ParseResult r = parser.parse(index.data(), index.size());
+    ASSERT_TRUE(r.ok() && r.full_input);
+    EXPECT_EQ(find(r.ast, NodeType::NODE_PG_NULL_TREATMENT), nullptr);
+    const std::string order = "SELECT * FROM t ORDER BY f(a) IGNORE NULLS NULLS FIRST";
+    r = parser.parse(order.data(), order.size());
+    ASSERT_TRUE(r.ok() && r.full_input);
+    EXPECT_EQ(value_of(find(r.ast, NodeType::NODE_PG_NULL_TREATMENT)), "IGNORE NULLS");
+}
+
 // ON CONFLICT ... DO SELECT [FOR strength] [WHERE condition].
 TEST(Pg19Grammar, OnConflictDoSelect) {
     expect_pg({"INSERT INTO t VALUES (1) ON CONFLICT (a) DO SELECT *", "INSERT INTO t VALUES (1) ON CONFLICT (a) DO SELECT a",
@@ -975,6 +1017,52 @@ TEST(Pg19Grammar, BetweenBounds) {
                "SELECT 1 BETWEEN 1::int AND 2::int", "SELECT 1 BETWEEN a.b AND c[1]", "SELECT 1 BETWEEN 1 @@ 2 AND 3 ## 4",
                "SELECT 1 BETWEEN 1 AND 2 AND 3", "SELECT 1 BETWEEN 1 AND 2 OR true", "SELECT 1 BETWEEN 1 AND 3 = 3"});
     EXPECT_EQ(emit("SELECT 1 BETWEEN 1 = 1 AND 3"), "SELECT 1 BETWEEN 1 = 1 AND 3");
+}
+
+// A subscript holds a full expression wherever its array stands: in the lower
+// bound of BETWEEN, in POSITION, in a column default. The restriction is on
+// the operator chain around the reference, not inside the brackets.
+TEST(Pg19Grammar, SubscriptsInRestrictedExpressions) {
+    expect_pg({"SELECT * FROM t WHERE a BETWEEN b[c] IS NULL AND e", "SELECT * FROM t WHERE a BETWEEN b[c AND d]",
+               "SELECT * FROM t WHERE a BETWEEN b[c AND d] OR e AND f", "SELECT POSITION(b AND c IN e) FROM t",
+               "SELECT POSITION(b IN e[1] OR f) FROM t"},
+              {"SELECT * FROM t WHERE a BETWEEN b[c IS NULL] AND e", "SELECT * FROM t WHERE a BETWEEN b[c AND d] AND e",
+               "SELECT * FROM t WHERE a BETWEEN b[c IN (1, 2)] AND e", "SELECT * FROM t WHERE a BETWEEN b[c OR d] AND e",
+               "SELECT * FROM t WHERE a BETWEEN b[c LIKE 'x'] AND e", "SELECT * FROM t WHERE a BETWEEN b[1:c OR d] AND e",
+               "SELECT * FROM t WHERE a BETWEEN b.c[d AND e] AND f", "SELECT * FROM t WHERE a NOT BETWEEN b[c IS NULL] AND e",
+               "SELECT * FROM t WHERE a BETWEEN SYMMETRIC b[c AND d] AND e", "SELECT * FROM t WHERE a BETWEEN b[NOT c] AND e",
+               "SELECT * FROM t WHERE a BETWEEN b[c BETWEEN 1 AND 2] AND e", "SELECT * FROM t WHERE a BETWEEN (b)[c IS NULL] AND e",
+               "SELECT * FROM t WHERE a BETWEEN b[c][d OR e] AND f", "SELECT * FROM t WHERE a BETWEEN b[1:2][c IS NULL] AND f",
+               "SELECT * FROM t WHERE a BETWEEN (b).c[d AND e] AND f", "SELECT * FROM t WHERE a BETWEEN $1[c AND d] AND f",
+               "SELECT * FROM t WHERE a BETWEEN b < c[d OR e] AND f",
+               "SELECT * FROM t WHERE a BETWEEN b IS DISTINCT FROM c[d AND e] AND f",
+               "SELECT * FROM t WHERE a BETWEEN b[c]::int AND e", "SELECT * FROM t WHERE a BETWEEN b::numeric(10, 2) AND e",
+               "SELECT * FROM t WHERE a BETWEEN b[c] AND d AND e", "SELECT POSITION(b[c AND d] IN e) FROM t",
+               "SELECT POSITION(b[c IS NULL] IN e[f OR g]) FROM t", "CREATE TABLE t (a int DEFAULT b[c IS NULL])",
+               "CREATE TABLE t (a int DEFAULT b[c AND d])"});
+    for (const char* sql : {"SELECT * FROM t WHERE a BETWEEN b[c IS NULL] AND e", "SELECT * FROM t WHERE a BETWEEN b[1:c OR d] AND e",
+                            "SELECT * FROM t WHERE a NOT BETWEEN b.c[d AND e] AND f",
+                            "SELECT * FROM t WHERE a BETWEEN SYMMETRIC b[c IN (1, 2)] AND e",
+                            "SELECT POSITION(b[c IS NULL] IN e[f OR g]) FROM t"}) {
+        round_trip(sql, StmtType::SELECT);
+        EXPECT_EQ(emit(sql), sql);
+    }
+}
+
+// A quantified comparison (= ANY, <> ALL, < SOME) is no restricted
+// expression: as the lower bound of BETWEEN, in POSITION or in a column
+// default it needs parentheses.
+TEST(Pg19Grammar, QuantifiedComparisonIsNoRestrictedExpression) {
+    expect_pg({"SELECT * FROM t WHERE a BETWEEN b = ANY (c) AND d", "SELECT * FROM t WHERE a BETWEEN b = ALL (c) AND d",
+               "SELECT * FROM t WHERE a BETWEEN b < SOME (c) AND d", "SELECT * FROM t WHERE a BETWEEN b <> ALL (ARRAY[1]) AND d",
+               "SELECT * FROM t WHERE a BETWEEN SYMMETRIC b = ANY (c) AND d", "SELECT * FROM t WHERE a NOT BETWEEN b = ANY (c) AND d",
+               "SELECT * FROM t WHERE a BETWEEN b OPERATOR(pg_catalog.=) ANY (c) AND d",
+               "SELECT * FROM t WHERE a BETWEEN b LIKE ANY (c) AND d", "SELECT * FROM t WHERE a BETWEEN -b = ANY (c) AND d",
+               "SELECT POSITION(a = ANY (b) IN c) FROM t", "SELECT POSITION(a IN b = ANY (c)) FROM t",
+               "CREATE TABLE t (a boolean DEFAULT b = ANY (c))"},
+              {"SELECT * FROM t WHERE a BETWEEN (b = ANY (c)) AND d", "SELECT * FROM t WHERE a BETWEEN b AND c = ANY (d)",
+               "SELECT * FROM t WHERE a BETWEEN f(b = ANY (c)) AND d", "SELECT * FROM t WHERE a BETWEEN b[c = ANY (d)] AND e",
+               "SELECT POSITION((a = ANY (b)) IN c) FROM t"});
 }
 
 // A grammar rule that ends in an operand does not chain with the operators of
