@@ -21,6 +21,8 @@
 #include "sql_parser/common.h"
 #include "sql_parser/arena.h"
 #include <functional>
+#include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 namespace sql_engine {
@@ -83,6 +85,7 @@ public:
     }
 
 private:
+    std::unordered_map<const sql_parser::AstNode*, PlanNode*> plans_;
     BuildPlanFn build_plan_;
     ExecutePlanFn execute_plan_;
     ExecutePlanCorrelatedFn execute_plan_correlated_;
@@ -101,8 +104,11 @@ private:
         // superset (non-correlated queries will just never use the fallback).
         // However, to avoid arena/lifetime issues, try non-correlated first
         // and only use correlated if the outer_resolve is actually set.
-        PlanNode* plan = build_plan_(inner_ast);
-        if (!plan) return {};
+        // A subquery is planned once per executor and run for every row that
+        // needs it; planning it again per row filled the arena.
+        PlanNode*& plan = plans_[inner_ast];
+        if (!plan) plan = build_plan_(inner_ast);
+        if (!plan) throw std::runtime_error("subquery not supported by the engine");
 
         // Use correlated path when available (it's a superset of non-correlated:
         // passes the outer resolver as fallback for column resolution)

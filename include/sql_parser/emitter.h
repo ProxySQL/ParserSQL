@@ -288,6 +288,14 @@ private:
                 break;
             case NodeType::NODE_MYSQL_COLLATE:
                 emit_node(node->first_child); sb_.append(" COLLATE "); emit_value(node); break;
+            case NodeType::NODE_MYSQL_TEMPORAL_LITERAL:
+                emit_value(node); sb_.append_char(' '); emit_mysql_syntax_string(node->first_child); break;
+            case NodeType::NODE_MYSQL_BINARY_CAST:
+                emit_value(node); sb_.append_char(' '); emit_node(node->first_child); break;
+            // An unparenthesized group (flag 1) is the same join written with
+            // the parentheses MySQL's grammar implies.
+            case NodeType::NODE_MYSQL_TABLE_GROUP:
+                sb_.append_char('('); emit_table_list(node); sb_.append_char(')'); break;
             case NodeType::NODE_MYSQL_CONVERT:
                 sb_.append("CONVERT("); emit_node(node->first_child);
                 sb_.append(node->flags & 1 ? " USING " : ", ");
@@ -327,22 +335,30 @@ private:
             case NodeType::NODE_IDENTIFIER:
                 emit_identifier(node); break;
             case NodeType::NODE_LITERAL_NULL:
+                // A NULL made by rewriting (constant folding) may carry no text.
+                if (node->value_len) emit_value(node); else sb_.append("NULL");
+                break;
             case NodeType::NODE_ASTERISK:
                 emit_value(node); break;
 
             case NodeType::NODE_LITERAL_STRING:
                 if (mode_ == EmitMode::DIGEST) { sb_.append_char('?'); break; }
                 emit_string_literal(node); break;
+            case NodeType::NODE_LITERAL_UNICODE_STRING:
+                if (mode_ == EmitMode::DIGEST) { sb_.append_char('?'); break; }
+                sb_.append(node->source_ptr, node->source_len); break;
 
             // PG_CONT_EXPRESSION_DISPATCH
             case NodeType::NODE_PG_VARIADIC_ARGUMENT:
                 sb_.append("VARIADIC "); emit_node(node->first_child); break;
             case NodeType::NODE_PG_ARRAY_SLICE:
-            case NodeType::NODE_PG_PATTERN_PREDICATE:
             case NodeType::NODE_PG_POSITION:
             case NodeType::NODE_PG_OVERLAY:
             case NodeType::NODE_PG_JSON_PREDICATE:
                 emit_pg_continuation_expression(node); break;
+            case NodeType::NODE_PG_PATTERN_PREDICATE:
+            case NodeType::NODE_MYSQL_LIKE_ESCAPE:
+                emit_pattern_predicate(node); break;
             // PG_CONT_QUERY_DISPATCH
             case NodeType::NODE_PG_EXPLAIN_OPTION:
                 emit_value(node);
@@ -446,13 +462,6 @@ private:
             sb_.append_char(':');
             if (node->flags & 2) emit_node(bound);
             sb_.append_char(']');
-        } else if (node->type == NodeType::NODE_PG_PATTERN_PREDICATE) {
-            emit_node(first); sb_.append_char(' '); emit_value(node); sb_.append_char(' ');
-            const AstNode* pattern = first ? first->next_sibling : nullptr;
-            emit_node(pattern);
-            if (pattern && pattern->next_sibling) {
-                sb_.append(" ESCAPE "); emit_node(pattern->next_sibling);
-            }
         } else if (node->type == NodeType::NODE_PG_JSON_PREDICATE) {
             emit_node(first); sb_.append_char(' '); emit_value(node);
         } else if (node->type == NodeType::NODE_PG_POSITION) {
@@ -502,6 +511,8 @@ private:
             sb_.append_char(')');
         } else if (node->type == NodeType::NODE_PG_QUANTIFIED_OPERAND) {
             emit_value(node);
+            // MySQL quantified subqueries keep the space of `> ALL (SELECT ...)`.
+            if constexpr (D == Dialect::MySQL) sb_.append_char(' ');
             if (node->flags) emit_node(first);
             else { sb_.append_char('('); emit_node(first); sb_.append_char(')'); }
         } else if (node->type == NodeType::NODE_PG_ARRAY_QUERY) {
@@ -956,6 +967,11 @@ private:
 
     void emit_from_clause(const AstNode* node) {
         sb_.append(" FROM ");
+        emit_table_list(node);
+    }
+
+    // Table references separated by commas, joins by their own operator.
+    void emit_table_list(const AstNode* node) {
         bool first = true;
         for (const AstNode* child = node->first_child; child; child = child->next_sibling) {
             if (child->type == NodeType::NODE_JOIN_CLAUSE) {
@@ -1346,17 +1362,7 @@ private:
                         if (is_before_set) {
                             // MySQL multi-table: emit table refs without FROM keyword
                             sb_.append_char(' ');
-                            bool first = true;
-                            for (const AstNode* c = child->first_child; c; c = c->next_sibling) {
-                                if (c->type == NodeType::NODE_JOIN_CLAUSE) {
-                                    sb_.append_char(' ');
-                                    emit_node(c);
-                                } else {
-                                    if (!first) sb_.append(", ");
-                                    first = false;
-                                    emit_node(c);
-                                }
-                            }
+                            emit_table_list(child);
                         } else {
                             // PostgreSQL FROM clause (emit_from_clause adds " FROM " prefix)
                             emit_node(child);
@@ -1514,17 +1520,7 @@ private:
 
     void emit_delete_using(const AstNode* node) {
         sb_.append("USING ");
-        bool first = true;
-        for (const AstNode* child = node->first_child; child; child = child->next_sibling) {
-            if (child->type == NodeType::NODE_JOIN_CLAUSE) {
-                sb_.append_char(' ');
-                emit_node(child);
-            } else {
-                if (!first) sb_.append(", ");
-                first = false;
-                emit_node(child);
-            }
-        }
+        emit_table_list(node);
     }
 
     // ---- EXPLAIN / DESCRIBE ----
@@ -1601,6 +1597,10 @@ private:
 
     void emit_do_stmt(const AstNode* node) {
         sb_.append("DO ");
+        if constexpr (D == Dialect::PostgreSQL) {
+            emit_list(node, " ");
+            return;
+        }
         bool first = true;
         for (const AstNode* child = node->first_child; child; child = child->next_sibling) {
             if (!first) sb_.append(", ");
@@ -1734,21 +1734,18 @@ private:
         if (node->flags & FLAG_QUERY_PARENTHESIZED) sb_.append_char(')');
     }
 
+    // Two operands, or more for a long EXCEPT chain (flatten_run).
     void emit_set_operation(const AstNode* node) {
-        const AstNode* left = node->first_child;
-        const AstNode* right = left ? left->next_sibling : nullptr;
-
-        if (left) emit_node(left);
-
-        // Emit the operator: " UNION ", " UNION ALL ", " INTERSECT ", etc.
-        sb_.append_char(' ');
-        emit_value(node);  // operator keyword text (UNION, INTERSECT, EXCEPT)
-        if (node->flags & FLAG_SET_OP_ALL) {
-            sb_.append(" ALL");
+        for (const AstNode* operand = node->first_child; operand; operand = operand->next_sibling) {
+            if (operand != node->first_child) {
+                // Emit the operator: " UNION ", " UNION ALL ", " INTERSECT ", etc.
+                sb_.append_char(' ');
+                emit_value(node);  // operator keyword text (UNION, INTERSECT, EXCEPT)
+                if (node->flags & FLAG_SET_OP_ALL) sb_.append(" ALL");
+                sb_.append_char(' ');
+            }
+            emit_node(operand);
         }
-        sb_.append_char(' ');
-
-        if (right) emit_node(right);
     }
 
     // ---- Expressions ----
@@ -1769,6 +1766,16 @@ private:
         emit_value(node);
         sb_.append_char(' ');
         if (right) emit_node(right);
+    }
+
+    void emit_pattern_predicate(const AstNode* node) {
+        const auto* operand = node->first_child;
+        const auto* pattern = operand ? operand->next_sibling : nullptr;
+        emit_binary_op(node);
+        if (pattern && pattern->next_sibling) {
+            sb_.append(" ESCAPE ");
+            emit_node(pattern->next_sibling);
+        }
     }
 
     void emit_unary_op(const AstNode* node) {

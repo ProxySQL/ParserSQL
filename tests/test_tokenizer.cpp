@@ -354,6 +354,52 @@ TEST_F(PgSQLTokenizerTest, NoHashComment) {
     EXPECT_EQ(tok.next_token().type, TokenType::TK_PG_OPERATOR);
 }
 
+// A quoted user-variable name follows the string rules of its delimiter:
+// '...' and "..." take backslash escapes only in the default escape mode,
+// `...` never does (it is an identifier). MySQL 8.4 reads @'a\' as the
+// variable a\ under NO_BACKSLASH_ESCAPES, and @`a\` as a\ in both modes.
+TEST(MySQLTokenizerEscapeMode, QuotedUserVariableNamesFollowTheDelimiterRules) {
+    struct Case { const char* sql; bool escapes; TokenType type; const char* text; };
+    const Case cases[] = {
+        {R"(@'a\')", true, TokenType::TK_ERROR, nullptr},
+        {R"(@"a\")", true, TokenType::TK_ERROR, nullptr},
+        {R"(@`a\`)", true, TokenType::TK_USER_VARIABLE, R"(a\)"},
+        {R"(@'a\')", false, TokenType::TK_USER_VARIABLE, R"(a\)"},
+        {R"(@"a\")", false, TokenType::TK_USER_VARIABLE, R"(a\)"},
+        {R"(@`a\`)", false, TokenType::TK_USER_VARIABLE, R"(a\)"},
+        {R"(@'a\'b')", true, TokenType::TK_USER_VARIABLE, R"(a\'b)"},
+        {R"(@"a\"b")", true, TokenType::TK_USER_VARIABLE, R"(a\"b)"},
+        {"@'a''b'", false, TokenType::TK_USER_VARIABLE, "a''b"},
+        {"@`a``b`", true, TokenType::TK_USER_VARIABLE, "a``b"},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(std::string(c.sql) + (c.escapes ? " escapes" : " no escapes"));
+        Tokenizer<Dialect::MySQL> tok;
+        tok.set_mysql_backslash_escapes(c.escapes);
+        tok.reset(c.sql, strlen(c.sql));
+        const Token t = tok.next_token();
+        EXPECT_EQ(t.type, c.type);
+        if (c.text) {
+            EXPECT_EQ(std::string(t.text.ptr, t.text.len), c.text);
+            EXPECT_EQ(std::string(t.source.ptr, t.source.len), c.sql);
+            EXPECT_EQ(tok.next_token().type, TokenType::TK_EOF);
+        }
+    }
+}
+
+// The mode survives reset(): it is a property of the tokenizer, not of one input.
+TEST(MySQLTokenizerEscapeMode, ModeSurvivesReset) {
+    Tokenizer<Dialect::MySQL> tok;
+    tok.set_mysql_backslash_escapes(false);
+    const char* sql = R"('a\')";
+    for (int i = 0; i < 2; ++i) {
+        tok.reset(sql, strlen(sql));
+        EXPECT_EQ(tok.next_token().type, TokenType::TK_STRING);
+        EXPECT_EQ(tok.next_token().type, TokenType::TK_EOF);
+    }
+    EXPECT_FALSE(tok.mysql_backslash_escapes());
+}
+
 // ProxySQL #6630: UTF-8 identifiers must be single tokens, including when
 // adjacent ASCII bytes spell a SQL operation.
 template <Dialect D>

@@ -53,6 +53,16 @@ struct ParseResult {
 
     bool ok() const { return status == OK; }
     bool has_remaining() const { return !remaining.empty(); }
+    // True when the statement was refused at one of the parser's own bounds
+    // (recursion or tree depth, arena memory, lookahead work) rather than for
+    // its syntax: callers report a resource limit, not a syntax error.
+    bool limit_exceeded() const {
+        const StringRef m = error.message;
+        if (status == OK || !m.ptr) return false;
+        return m.equals_ci("SQL parse depth limit exceeded", 30) ||
+               m.equals_ci("SQL parse memory limit exceeded", 31) ||
+               m.equals_ci("SQL parse work limit exceeded", 29);
+    }
 };
 
 // The vector owns result records, not ASTs or source text. ASTs live in the

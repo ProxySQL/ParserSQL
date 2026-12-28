@@ -1,7 +1,27 @@
 #include <gtest/gtest.h>
 #include "sql_parser/parser.h"
+#include <cstring>
 
 using namespace sql_parser;
+
+TEST(SelectRequiredFilters, ConsumedWhereAndHavingRequireConditions) {
+    for(const auto* sql : {"SELECT 1 WHERE", "SELECT 1 FROM t WHERE", "SELECT 1 HAVING",
+                          "SELECT 1 FROM t HAVING", "SELECT 1 WHERE /* trailing */"}) {
+        SCOPED_TRACE(sql);
+        Parser<Dialect::PostgreSQL> pg;
+        Parser<Dialect::MySQL> mysql;
+        EXPECT_FALSE(pg.parse(sql,std::strlen(sql)).ok());
+        EXPECT_FALSE(mysql.parse(sql,std::strlen(sql)).ok());
+        EXPECT_FALSE(pg.parse_all(sql,std::strlen(sql)).ok());
+        EXPECT_FALSE(mysql.parse_all(sql,std::strlen(sql)).ok());
+    }
+    for(const auto* sql : {"SELECT 1 WHERE NULL", "SELECT 1 HAVING TRUE"}) {
+        Parser<Dialect::PostgreSQL> pg;
+        Parser<Dialect::MySQL> mysql;
+        EXPECT_TRUE(pg.parse(sql,std::strlen(sql)).ok());
+        EXPECT_TRUE(mysql.parse(sql,std::strlen(sql)).ok());
+    }
+}
 
 class MySQLSelectTest : public ::testing::Test {
 protected:
@@ -166,6 +186,30 @@ TEST_F(MySQLSelectTest, NaturalJoin) {
 TEST_F(MySQLSelectTest, JoinUsing) {
     auto r = parser.parse("SELECT * FROM users JOIN orders USING (user_id)", 48);
     EXPECT_EQ(r.status, ParseResult::OK);
+}
+
+TEST_F(MySQLSelectTest, StraightJoin) {
+    for (const char* sql : {
+            "SELECT a.id FROM accounts a straight_join orders b WHERE a.id = b.account_id",
+            "SELECT a.id FROM accounts a STRAIGHT_JOIN orders b ON a.id = b.account_id",
+            "SELECT a.id FROM accounts a STRAIGHT_JOIN orders b USING (id)"}) {
+        const auto result = parser.parse(sql, strlen(sql));
+        ASSERT_TRUE(result.ok()) << sql;
+        ASSERT_TRUE(result.full_input) << sql;
+        const auto* from = find_child(result.ast, NodeType::NODE_FROM_CLAUSE);
+        ASSERT_NE(from, nullptr);
+        const auto* join = find_child(from, NodeType::NODE_JOIN_CLAUSE);
+        ASSERT_NE(join, nullptr);
+        EXPECT_TRUE(join->value().equals_ci("STRAIGHT_JOIN", 13));
+    }
+}
+
+TEST_F(MySQLSelectTest, StraightJoinRejectsJoinModifiers) {
+    for (const char* sql : {"SELECT id FROM accounts LEFT STRAIGHT_JOIN orders USING (id)",
+                            "SELECT id FROM accounts NATURAL STRAIGHT_JOIN orders"}) {
+        const auto result = parser.parse(sql, strlen(sql));
+        EXPECT_FALSE(result.ok() && result.full_input) << sql;
+    }
 }
 
 TEST_F(MySQLSelectTest, MultipleJoins) {
@@ -496,8 +540,19 @@ TEST_F(MySQLSelectTest, QuotedMySqlModifierNamesRemainColumns) {
     }
 }
 
-TEST_F(MySQLSelectTest, UnsupportedMySqlTypedLiteralsAndBinaryExpressionsAreNotComplete) {
-    for (const std::string expr : {"DATE '2020-01-01'", "TIME '12:34:56'", "TIMESTAMP '2020-01-01 12:34:56'", "N'hello'", "BINARY 'hello'", "BINARY col", "BINARY(col)", "BINARY CURRENT_DATE", "BINARY @x"}) {
+TEST_F(MySQLSelectTest, TypedTemporalLiteralsAndBinaryExpressionsAreComplete) {
+    for (const std::string expr : {"DATE '2020-01-01'", "TIME '12:34:56'", "TIMESTAMP '2020-01-01 12:34:56'", "BINARY 'hello'", "BINARY col", "BINARY(col)", "BINARY CURRENT_DATE", "BINARY @x"}) {
+        for (const std::string sql : {"SELECT " + expr, "SELECT 1 FROM t WHERE a = " + expr}) {
+            auto r = parser.parse(sql.data(), sql.size());
+            EXPECT_EQ(r.stmt_type, StmtType::SELECT) << sql;
+            EXPECT_TRUE(r.ok() && r.full_input) << sql;
+        }
+    }
+}
+
+TEST_F(MySQLSelectTest, UnsupportedNationalLiteralsAndMalformedTypedLiteralsAreNotComplete) {
+    for (const std::string expr : {"N'hello'", "DATE _utf8mb4'2020-01-01'", "DATE N'2020-01-01'",
+                                   "BINARY NOT 1"}) {
         for (const std::string sql : {"SELECT " + expr, "SELECT 1 FROM t WHERE a = " + expr}) {
             auto r = parser.parse(sql.data(), sql.size());
             EXPECT_EQ(r.stmt_type, StmtType::SELECT) << sql;
@@ -682,4 +737,28 @@ TEST(MySQLSelectDepth, ConfigurationBoundaries) {
     result = lower.parse(nested.data(), nested.size());
     EXPECT_EQ(result.status, ParseResult::ERROR);
     EXPECT_FALSE(result.full_input);
+}
+
+// An operator whose operand cannot be read fails the SELECT instead of being
+// dropped from the tree (`a * FROM t` was `a`, `a - end` was `a AS end`).
+TEST(MySQLSelectOperands, OperatorWithoutOperandIsNotACompleteParse) {
+    for (const char* sql : {"SELECT a * FROM t", "SELECT a FROM t WHERE a * = 1", "SELECT a - end FROM t",
+                            "SELECT a FROM t GROUP BY a * WITH ROLLUP", "SELECT a, b + FROM t",
+                            "SELECT a FROM t WHERE a = 1 AND", "SELECT a FROM t ORDER BY a *",
+                            "SELECT a FROM t HAVING a >", "SELECT a FROM t WHERE a IS",
+                            "SELECT a FROM t WHERE a LIKE", "SELECT a AND begin FROM t",
+                            "SELECT (SELECT a * FROM t)"}) {
+        SCOPED_TRACE(sql);
+        Parser<Dialect::MySQL> parser;
+        const auto result = parser.parse(sql, std::strlen(sql));
+        EXPECT_FALSE(result.ok() && result.full_input);
+        EXPECT_EQ(result.stmt_type, StmtType::SELECT);
+    }
+    for (const char* sql : {"SELECT data NOT IN (1, 2) FROM t", "SELECT a FROM t WHERE data NOT IN (1, 2)",
+                            "SELECT a * b FROM t", "SELECT a - `end` FROM t", "SELECT a FROM t GROUP BY a * 2 WITH ROLLUP"}) {
+        SCOPED_TRACE(sql);
+        Parser<Dialect::MySQL> parser;
+        const auto result = parser.parse(sql, std::strlen(sql));
+        EXPECT_TRUE(result.ok() && result.full_input);
+    }
 }

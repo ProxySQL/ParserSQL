@@ -91,8 +91,10 @@ public:
 
         BackendData* bd = it->second.get();
 
-        // Parse the SQL
-        Parser<Dialect::MySQL> parser;
+        // Parse the SQL. The result's values live in the parser's arena, so
+        // the parser lives as long as the mock (the caller reads the rows).
+        parsers_.push_back(std::make_unique<Parser<Dialect::MySQL>>());
+        Parser<Dialect::MySQL>& parser = *parsers_.back();
         std::string sql_str(sql.ptr, sql.len);
         auto pr = parser.parse(sql_str.c_str(), sql_str.size());
         if (pr.status != ParseResult::OK || !pr.ast) {
@@ -124,6 +126,7 @@ public:
 private:
     std::map<std::string, std::unique_ptr<BackendData>> backends_;
     std::vector<std::unique_ptr<DataSource>> temp_sources_;
+    std::vector<std::unique_ptr<Parser<Dialect::MySQL>>> parsers_;
 };
 
 // ---- Test fixture ----

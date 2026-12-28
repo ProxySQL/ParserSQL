@@ -22,6 +22,7 @@
 #include <unordered_map>
 #include <list>
 #include <memory>
+#include <stdexcept>
 
 namespace sql_engine {
 
@@ -99,10 +100,13 @@ public:
         }
 
         // Cache miss: full parse -> plan -> optimize -> distribute pipeline
+        // A statement the engine cannot run is an error, never an empty
+        // result.
         auto cached_parser = std::make_unique<sql_parser::Parser<D>>();
         auto pr = cached_parser->parse(sql, len);
         if (pr.status != sql_parser::ParseResult::OK || !pr.ast) {
-            return {};
+            throw std::runtime_error(pr.error.message.len
+                ? std::string(pr.error.message.ptr, pr.error.message.len) : std::string("SQL parse error"));
         }
 
         // CTE queries route through PlanExecutor::execute_with_cte so the
@@ -116,12 +120,16 @@ public:
         if (pr.ast->type == sql_parser::NodeType::NODE_CTE) {
             PlanExecutor<D> executor(functions_, catalog_, cached_parser->arena());
             wire_executor(executor);
-            return executor.execute_with_cte(pr.ast);
+            ResultSet rs = executor.execute_with_cte(pr.ast);
+            // The rows live in the parser's arena: keep it until the next CTE
+            // query, as cache hits keep theirs in exec_arena_ until the next.
+            cte_parser_ = std::move(cached_parser);
+            return rs;
         }
 
         PlanBuilder<D> builder(catalog_, cached_parser->arena());
         PlanNode* plan = builder.build(pr.ast);
-        if (!plan) return {};
+        if (!plan) throw std::runtime_error("statement not supported by the engine");
 
         plan = optimizer_.optimize(plan, cached_parser->arena());
 
@@ -278,7 +286,14 @@ public:
 
         // Regular DML
         DmlPlanBuilder<D> dml_builder(catalog_, parser_.arena());
-        PlanNode* plan = dml_builder.build(pr.ast);
+        PlanNode* plan = nullptr;
+        try {
+            plan = dml_builder.build(pr.ast);
+        } catch (const std::exception& e) {  // too deep, or out of memory
+            DmlResult dr;
+            dr.error_message = e.what();
+            return dr;
+        }
         if (!plan) {
             DmlResult dr;
             dr.error_message = "plan build error";
@@ -291,6 +306,10 @@ public:
 
         DmlResult result;
 
+        // An evaluation error (integer overflow, arena exhaustion) leaves as
+        // an exception. The implicit transaction is rolled back first, so a
+        // failed statement keeps none of its rows and leaves none open.
+        try {
         // If sharding is configured, distribute DML to remote backends.
         if (shard_map_ && remote_executor_) {
             DistributedPlanner<D> dp(*shard_map_, catalog_, parser_.arena(),
@@ -339,6 +358,10 @@ public:
             wire_executor(executor);
             result = executor.execute_dml(plan);
         }
+        } catch (...) {
+            if (implicit_txn) txn_mgr_.rollback();
+            throw;
+        }
 
         if (implicit_txn) {
             if (result.success)
@@ -384,6 +407,7 @@ private:
     // Per-query execution arena. Reset before each query execution so
     // per-query allocations (rows, operator internals) don't accumulate.
     sql_parser::Arena exec_arena_{65536, 1048576};
+    std::unique_ptr<sql_parser::Parser<D>> cte_parser_;  // holds the last CTE result's rows
 
     // Thread pool for lightweight parallel shard I/O dispatch.
     // Externally owned; set via set_thread_pool(). Shared across sessions.

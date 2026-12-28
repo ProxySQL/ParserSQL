@@ -29,13 +29,13 @@ class DistributedPlanner {
 public:
     DistributedPlanner(const ShardMap& shards, const Catalog& catalog, sql_parser::Arena& arena)
         : shards_(shards), catalog_(catalog), arena_(arena), qb_(arena),
-          remote_executor_(nullptr), functions_(nullptr) {}
+          remote_executor_(nullptr), functions_(nullptr) { arena_.throw_on_exhaustion(); }
 
     // Extended constructor with remote executor for cross-shard subquery support
     DistributedPlanner(const ShardMap& shards, const Catalog& catalog, sql_parser::Arena& arena,
                        RemoteExecutor* remote_executor, FunctionRegistry<D>* functions)
         : shards_(shards), catalog_(catalog), arena_(arena), qb_(arena),
-          remote_executor_(remote_executor), functions_(functions) {}
+          remote_executor_(remote_executor), functions_(functions) { arena_.throw_on_exhaustion(); }
 
     // Rewrite a logical plan for distributed execution.
     // Returns a new plan tree with RemoteScan/MergeAggregate/MergeSort nodes.

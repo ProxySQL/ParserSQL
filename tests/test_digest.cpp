@@ -566,3 +566,24 @@ TEST(DigestTraceTest, CountsLiteralsBeyondTheRecordedOnes) {
     EXPECT_EQ(literal_source(sql, d.trace, DigestTrace::max_literals - 1),
               std::to_string(DigestTrace::max_literals - 1));
 }
+
+// The token-level digest reads strings in the configured escape mode. Under
+// NO_BACKSLASH_ESCAPES 'a\' is a complete string, so the statement has the
+// same digest as the one with an ordinary literal in its place.
+TEST(MySQLDigestEscapeMode, TokenDigestFollowsTheEscapeMode) {
+    Parser<Dialect::MySQL> parser;
+    const auto token_digest = [&](const std::string& sql, bool escapes) {
+        parser.reset();
+        Digest<Dialect::MySQL> digest(parser.arena());
+        EXPECT_TRUE(digest.mysql_backslash_escapes());
+        digest.set_mysql_backslash_escapes(escapes);
+        const auto dr = digest.compute(sql.data(), sql.size());
+        return std::make_pair(std::string(dr.normalized.ptr, dr.normalized.len), dr.hash);
+    };
+    const std::string plain = "SELECT 'x', 'b' FROM t";
+    const std::string escaped = R"(SELECT 'a\', 'b' FROM t)";
+    EXPECT_EQ(token_digest(escaped, false), token_digest(plain, true));
+    EXPECT_NE(token_digest(escaped, true), token_digest(plain, true));
+    // A backslash that escapes a quote in default mode is part of the literal.
+    EXPECT_EQ(token_digest(R"(SELECT 'a\'b', 'b' FROM t)", true), token_digest(plain, true));
+}

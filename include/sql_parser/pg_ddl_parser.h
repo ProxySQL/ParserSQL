@@ -78,6 +78,7 @@ public:
 private:
     Tokenizer<Dialect::PostgreSQL>& tok_;
     Arena& arena_;
+    ChildAppendIndex appends_;
     SubqueryParseCallback<Dialect::PostgreSQL> callback_;
     bool failed_ = false;
     StringRef table_name_, schema_name_;
@@ -105,7 +106,7 @@ private:
     }
     void add(AstNode* parent, AstNode* child) {
         if (!parent || !child) { fail(); return; }
-        parent->add_child(child);
+        appends_.append(arena_, parent, child);  // constant time (lists the input makes long)
     }
     void syntax(AstNode* parent) { add(parent, token_node(NodeType::NODE_PG_DDL_SYNTAX, tok_.next_token())); }
     bool take(const char* text, AstNode* parent = nullptr) {
@@ -165,26 +166,27 @@ private:
         if (!n || n->type == NodeType::NODE_ASTERISK) { fail(); return nullptr; }
         return n;
     }
-    static bool restricted_default_operand(const AstNode* n) {
-        if (!n || n->type == NodeType::NODE_ASTERISK || n->type == NodeType::NODE_IS_NULL ||
-            n->type == NodeType::NODE_IS_NOT_NULL || n->type == NodeType::NODE_IN_LIST ||
-            n->type == NodeType::NODE_BETWEEN || n->type == NodeType::NODE_PG_TIME_ZONE ||
-            n->type == NodeType::NODE_PG_QUANTIFIED_OPERAND) return false;
-        // DEFAULT belongs to a_expr, not b_expr. Do not descend into independent
-        // full expressions in parentheses/functions, where the native grammar
-        // accepts it and leaves context validation to parse analysis.
-        if (n->type == NodeType::NODE_IDENTIFIER && !(n->flags & FLAG_IDENT_DELIMITED) &&
-            n->value().equals_ci("DEFAULT", 7)) return false;
-        // Functional CAST stores its complete source span and takes a_expr;
-        // the source-less postfix :: form instead continues the b_expr chain.
-        if (n->type == NodeType::NODE_TYPE_CAST && !n->source().empty()) return true;
-        if (n->type == NodeType::NODE_BINARY_OP || n->type == NodeType::NODE_UNARY_OP || n->type == NodeType::NODE_TYPE_CAST) {
-            for (const char* op : {"NOT", "AND", "OR", "COLLATE", "LIKE", "ILIKE", "SIMILAR TO"})
-                if (n->value().equals_ci(op, static_cast<uint32_t>(std::strlen(op)))) return false;
-            for (const AstNode* c = n->first_child; c; c = c->next_sibling)
-                if (!restricted_default_operand(c)) return false;
-        }
-        return true; // Parentheses/functions contain independent full expressions.
+    static bool restricted_default_operand(const AstNode* root) {
+        return root && walk_subtree(root, [](const AstNode* n, const AstNode*) {
+            if (n->type == NodeType::NODE_ASTERISK || n->type == NodeType::NODE_IS_NULL ||
+                n->type == NodeType::NODE_IS_NOT_NULL || n->type == NodeType::NODE_IN_LIST ||
+                n->type == NodeType::NODE_BETWEEN || n->type == NodeType::NODE_PG_TIME_ZONE ||
+                n->type == NodeType::NODE_PG_QUANTIFIED_OPERAND) return WalkStep::Stop;
+            // DEFAULT belongs to a_expr, not b_expr. Do not descend into independent
+            // full expressions in parentheses/functions, where the native grammar
+            // accepts it and leaves context validation to parse analysis.
+            if (n->type == NodeType::NODE_IDENTIFIER && !(n->flags & FLAG_IDENT_DELIMITED) &&
+                n->value().equals_ci("DEFAULT", 7)) return WalkStep::Stop;
+            // Functional CAST stores its complete source span and takes a_expr;
+            // the source-less postfix :: form instead continues the b_expr chain.
+            if (n->type == NodeType::NODE_TYPE_CAST && !n->source().empty()) return WalkStep::Over;
+            if (n->type == NodeType::NODE_BINARY_OP || n->type == NodeType::NODE_UNARY_OP || n->type == NodeType::NODE_TYPE_CAST) {
+                for (const char* op : {"NOT", "AND", "OR", "COLLATE", "LIKE", "ILIKE", "SIMILAR TO"})
+                    if (n->value().equals_ci(op, static_cast<uint32_t>(std::strlen(op)))) return WalkStep::Stop;
+                return WalkStep::Into;
+            }
+            return WalkStep::Over; // Parentheses/functions contain independent full expressions.
+        });
     }
     AstNode* default_expr() {
         ExpressionParser<Dialect::PostgreSQL> parser(tok_, arena_, true);

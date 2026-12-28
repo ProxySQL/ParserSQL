@@ -100,10 +100,13 @@ TEST(Pr67Expressions, PublicParserReportsDefaultArenaExhaustionAtWindowFrame) {
         std::string sql = "SELECT ";
         for (unsigned i = 0; i < 10915; ++i) sql += "1, ";
         sql += "sum(x) OVER (ORDER BY y ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t";
-        Parser<Dialect::PostgreSQL> pg;
+        // Sized for an arena of 1 MiB, the default when this was written.
+        ParserConfig config;
+        config.arena_max_size = 1048576;
+        Parser<Dialect::PostgreSQL> pg(config);
         auto pg_result = pg.parse(sql.data(), sql.size());
         if (pg_result.ok() && pg_result.full_input) std::exit(2);
-        Parser<Dialect::MySQL> mysql;
+        Parser<Dialect::MySQL> mysql(config);
         auto mysql_result = mysql.parse(sql.data(), sql.size());
         if (mysql_result.ok() && mysql_result.full_input) std::exit(3);
         std::exit(0);

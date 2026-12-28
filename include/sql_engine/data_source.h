@@ -47,20 +47,24 @@ private:
 class IndependentCursorDataSource : public DataSource {
 public:
     explicit IndependentCursorDataSource(InMemoryDataSource* source)
-        : source_(source), cursor_(0) {}
+        : table_(source->table_info()), rows_(&source->rows()), cursor_(0) {}
+    // Any source whose rows are held in memory (also a mutable one).
+    IndependentCursorDataSource(const TableInfo* table, const std::vector<Row>* rows)
+        : table_(table), rows_(rows), cursor_(0) {}
 
-    const TableInfo* table_info() const override { return source_->table_info(); }
+    const TableInfo* table_info() const override { return table_; }
     void open() override { cursor_ = 0; }
     bool next(Row& out) override {
-        const auto& rows = source_->rows();
-        if (cursor_ >= rows.size()) return false;
-        out = rows[cursor_++];
+        if (cursor_ >= rows_->size()) return false;
+        out = (*rows_)[cursor_++];
         return true;
     }
     void close() override { cursor_ = 0; }
+    const std::vector<Row>* rows() const { return rows_; }
 
 private:
-    InMemoryDataSource* source_;
+    const TableInfo* table_;
+    const std::vector<Row>* rows_;
     size_t cursor_;
 };
 

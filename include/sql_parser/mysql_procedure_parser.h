@@ -40,10 +40,11 @@ public:
         auto* params = parameters();
         if (!params) return fail();
         root->add_child(params);
+        ChildList root_children(root);
         while (characteristic_start()) {
             auto* item = characteristic();
             if (!item) return fail();
-            root->add_child(item);
+            root_children.add(item);
         }
         auto* body = statement(0);
         if (!body || tok_.has_error()) return fail();
@@ -92,6 +93,7 @@ private:
         auto* list = node(NodeType::NODE_MYSQL_PROCEDURE_PARAMS);
         if (!list) return fail();
         if (take(TokenType::TK_RPAREN)) return list;
+        ChildList list_children(list);
         do {
             const char* direction = "";
             if (take("IN")) direction = "IN";
@@ -115,7 +117,7 @@ private:
             if (!data_type) return fail();
             param->add_child(name);
             param->add_child(data_type);
-            list->add_child(param);
+            list_children.add(param);
         } while (take(TokenType::TK_COMMA));
         return take(TokenType::TK_RPAREN) ? list : fail();
     }
@@ -160,13 +162,15 @@ private:
         return node(NodeType::NODE_MYSQL_PROCEDURE_CHARACTERISTIC, phrase);
     }
     AstNode* block(unsigned depth) {
-        if (depth >= 64 || !take("BEGIN")) return fail();
+        ParseDepthGuard<Dialect::MySQL> guard(tok_);
+        if (!guard || depth >= 64 || !take("BEGIN")) return fail();
         auto* out = node(NodeType::NODE_MYSQL_PROCEDURE_BLOCK);
         if (!out) return fail();
+        ChildList out_children(out);
         while (!take("END")) {
             auto* child = statement(depth + 1);
             if (!child || tok_.has_error() || !take(TokenType::TK_SEMICOLON)) return fail();
-            out->add_child(child);
+            out_children.add(child);
         }
         return out;
     }
@@ -175,6 +179,7 @@ private:
         if (!out) return fail();
         ExpressionParser<Dialect::MySQL> expr(tok_, arena_, true);
         expr.set_subquery_callback(callback_);
+        ChildList out_children(out);
         do {
             auto* assignment = node(NodeType::NODE_VAR_ASSIGNMENT);
             auto* target = node(NodeType::NODE_VAR_TARGET);
@@ -189,7 +194,7 @@ private:
             target->add_child(name);
             assignment->add_child(target);
             assignment->add_child(value);
-            out->add_child(assignment);
+            out_children.add(assignment);
         } while (take(TokenType::TK_COMMA));
         return out;
     }

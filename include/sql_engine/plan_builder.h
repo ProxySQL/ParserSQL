@@ -20,6 +20,7 @@
 #define SQL_ENGINE_PLAN_BUILDER_H
 
 #include "sql_engine/plan_node.h"
+#include "sql_engine/engine_depth.h"
 #include "sql_engine/catalog.h"
 #include "sql_parser/ast.h"
 #include "sql_parser/common.h"
@@ -34,23 +35,27 @@ template <sql_parser::Dialect D>
 class PlanBuilder {
 public:
     PlanBuilder(const Catalog& catalog, sql_parser::Arena& arena)
-        : catalog_(catalog), arena_(arena) {}
+        : catalog_(catalog), arena_(arena) { arena_.throw_on_exhaustion(); }
 
     // Build a logical plan from a parsed statement AST.
     // Returns nullptr for non-SELECT statements.
+    // Throws for a statement nested too deeply for the engine (see
+    // engine_depth.h) and when the arena runs out.
     PlanNode* build(const sql_parser::AstNode* stmt_ast) {
-        if (!stmt_ast || has_unsupported_query_feature(stmt_ast)) return nullptr;
+        if (!stmt_ast) return nullptr;
+        if (ast_engine_depth_exceeds(stmt_ast)) engine_too_deep();
+        if (has_unsupported_query_feature(stmt_ast)) return nullptr;
 
+        PlanNode* plan = nullptr;
         if (stmt_ast->type == sql_parser::NodeType::NODE_SELECT_STMT) {
-            return build_select(stmt_ast);
+            plan = build_select(stmt_ast);
+        } else if (stmt_ast->type == sql_parser::NodeType::NODE_COMPOUND_QUERY) {
+            plan = build_compound(stmt_ast);
+        } else if (stmt_ast->type == sql_parser::NodeType::NODE_CTE) {
+            plan = build_cte(stmt_ast);
         }
-        if (stmt_ast->type == sql_parser::NodeType::NODE_COMPOUND_QUERY) {
-            return build_compound(stmt_ast);
-        }
-        if (stmt_ast->type == sql_parser::NodeType::NODE_CTE) {
-            return build_cte(stmt_ast);
-        }
-        return nullptr;
+        if (plan_depth_exceeds(plan)) engine_plan_too_deep();
+        return plan;
     }
 
     static bool supports_query_features(const sql_parser::AstNode* ast) {
@@ -100,6 +105,22 @@ private:
             case NodeType::NODE_LITERAL_BIT:
             case NodeType::NODE_LITERAL_HEX:
                 if constexpr (D == sql_parser::Dialect::PostgreSQL) return true;
+                break;
+            case NodeType::NODE_LITERAL_UNICODE_STRING: // body not decoded
+                return true;
+            case NodeType::NODE_LITERAL_INT:
+            case NodeType::NODE_LITERAL_FLOAT:
+                // Evaluation reads decimal digits only; PostgreSQL's 0x/0o/0b
+                // and `_`-separated spellings are not decoded.
+                if constexpr (D == sql_parser::Dialect::PostgreSQL) {
+                    const auto value = node->value();
+                    if (value.equals_ci("TRUE", 4) || value.equals_ci("FALSE", 5)) break;
+                    for (uint32_t i = 0; i < value.len; ++i) {
+                        const char c = value.ptr[i];
+                        if (!((c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E' ||
+                              c == '+' || c == '-')) return true;
+                    }
+                }
                 break;
             case NodeType::NODE_PG_VARIADIC_ARGUMENT:
             case NodeType::NODE_PG_ARRAY_SLICE:
@@ -202,6 +223,7 @@ private:
             case NodeType::NODE_TYPE_CAST:
             case NodeType::NODE_MYSQL_CHARSET_LITERAL:
             case NodeType::NODE_MYSQL_COLLATE:
+            case NodeType::NODE_MYSQL_LIKE_ESCAPE:
             case NodeType::NODE_MYSQL_CONVERT:
             case NodeType::NODE_MYSQL_INSERT_ALIAS:
             case NodeType::NODE_MYSQL_JSON_AGGREGATE:
@@ -232,6 +254,9 @@ private:
             case NodeType::NODE_MYSQL_PROCEDURE_BLOCK:
             case NodeType::NODE_MYSQL_OPTIMIZER_HINT:
             case NodeType::NODE_MYSQL_EXPLAIN_INTO:
+            case NodeType::NODE_MYSQL_TABLE_GROUP:
+            case NodeType::NODE_MYSQL_TEMPORAL_LITERAL:
+            case NodeType::NODE_MYSQL_BINARY_CAST:
             case NodeType::NODE_MYSQL_EXTRACT:
             case NodeType::NODE_MYSQL_SUBSTRING:
             case NodeType::NODE_MYSQL_MATCH:
@@ -857,42 +882,37 @@ private:
         return current;
     }
 
-    // Build a SetOp node from NODE_SET_OPERATION
+    // Build SetOp nodes from NODE_SET_OPERATION: a left-deep chain of them is
+    // followed in a loop, and a node over more than two operands (a long
+    // EXCEPT chain, see flatten_run) folds them left to right, as written.
     PlanNode* build_set_op(const sql_parser::AstNode* set_op_ast) {
-        PlanNode* node = make_plan_node(arena_, PlanNodeType::SET_OP);
-
-        // Determine the operation type from the value text
-        sql_parser::StringRef val = set_op_ast->value();
-        if (val.equals_ci("INTERSECT", 9)) {
-            node->set_op.op = SET_OP_INTERSECT;
-        } else if (val.equals_ci("EXCEPT", 6)) {
-            node->set_op.op = SET_OP_EXCEPT;
-        } else {
-            node->set_op.op = SET_OP_UNION;
+        std::vector<const sql_parser::AstNode*> spine;  // top first
+        const sql_parser::AstNode* node = set_op_ast;
+        for (; node->type == sql_parser::NodeType::NODE_SET_OPERATION; node = node->first_child) {
+            if (!node->first_child || !node->first_child->next_sibling) return nullptr;
+            spine.push_back(node);
         }
-        node->set_op.all = (set_op_ast->flags & sql_parser::FLAG_SET_OP_ALL) != 0;
-
-        // Children: left and right operands (each is SELECT_STMT or SET_OPERATION)
-        const sql_parser::AstNode* left_ast = set_op_ast->first_child;
-        const sql_parser::AstNode* right_ast = left_ast ? left_ast->next_sibling : nullptr;
-
-        if (left_ast) {
-            if (left_ast->type == sql_parser::NodeType::NODE_SET_OPERATION) {
-                node->left = build_set_op(left_ast);
-            } else {
-                node->left = build(left_ast);
+        PlanNode* plan = build(node);
+        if (!plan) return nullptr;
+        for (size_t i = spine.size(); i-- > 0;) {
+            const sql_parser::AstNode* op = spine[i];
+            for (const sql_parser::AstNode* operand = op->first_child->next_sibling; operand;
+                 operand = operand->next_sibling) {
+                PlanNode* right = operand->type == sql_parser::NodeType::NODE_SET_OPERATION
+                    ? build_set_op(operand) : build(operand);
+                if (!right) return nullptr;
+                PlanNode* set = make_plan_node(arena_, PlanNodeType::SET_OP);
+                sql_parser::StringRef val = op->value();
+                if (val.equals_ci("INTERSECT", 9)) set->set_op.op = SET_OP_INTERSECT;
+                else if (val.equals_ci("EXCEPT", 6)) set->set_op.op = SET_OP_EXCEPT;
+                else set->set_op.op = SET_OP_UNION;
+                set->set_op.all = (op->flags & sql_parser::FLAG_SET_OP_ALL) != 0;
+                set->left = plan;
+                set->right = right;
+                plan = set;
             }
         }
-        if (right_ast) {
-            if (right_ast->type == sql_parser::NodeType::NODE_SET_OPERATION) {
-                node->right = build_set_op(right_ast);
-            } else {
-                node->right = build(right_ast);
-            }
-        }
-
-        if (!node->left || !node->right) return nullptr;
-        return node;
+        return plan;
     }
 };
 

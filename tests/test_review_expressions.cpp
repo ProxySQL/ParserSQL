@@ -58,7 +58,7 @@ TEST(ReviewExpressions, TypedLiteralLookaheadPreservesTypeSyntax) {
          "SELECT national character varying(8) 'abc'", "SELECT bit varying(3) '101'",
          "SELECT timestamp(3) with time zone '2000-01-01'", "SELECT time without time zone '12:00'",
          "SELECT schema.custom(f(1), 2 + 3) 'value'", "SELECT \"Custom\"(f(1)) 'value'",
-         "SELECT schema.\"Custom\"(ARRAY[1,2][1]) 'value'",
+         "SELECT schema.\"Custom\"((ARRAY[1,2])[1]) 'value'",
          "SELECT f(g('not a type'), h(1,2)), schema.f(x), \"custom\"(x)"}) {
         SCOPED_TRACE(sql);
         Parser<Dialect::PostgreSQL> parser;

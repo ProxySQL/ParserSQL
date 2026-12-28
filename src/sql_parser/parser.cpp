@@ -20,10 +20,78 @@ namespace sql_parser {
 template <Dialect D>
 Parser<D>::Parser(const ParserConfig& config)
     : arena_(config.arena_block_size, config.arena_max_size),
-      stmt_cache_(config.stmt_cache_capacity) {
-    tokenizer_.set_max_parse_depth(config.max_parse_depth);
-    if constexpr (D == Dialect::MySQL)
+      stmt_cache_(config.stmt_cache_capacity),
+      allow_mysql_count_distinct_(config.allow_mysql_count_distinct),
+      allow_mysql_expanded_distinct_(config.allow_mysql_expanded_distinct) {
+    if constexpr (D == Dialect::MySQL) {
         tokenizer_.set_mysql_backslash_escapes(config.mysql_backslash_escapes);
+        tokenizer_.set_mysql_ansi_quotes(config.mysql_ansi_quotes);
+    }
+    if constexpr (D == Dialect::PostgreSQL)
+        tokenizer_.set_pg_standard_conforming_strings(config.pg_standard_conforming_strings);
+    tokenizer_.set_max_parse_depth(config.max_parse_depth);
+    budget_.arena = &arena_;
+    arena_.zero_on_exhaustion(&budget_.bytes_left);
+    tokenizer_.set_budget(&budget_);
+    if constexpr (D == Dialect::MySQL)
+        tokenizer_.set_allow_mysql_named_placeholders(config.allow_mysql_named_placeholders);
+}
+
+// The tokenizer leaves the names of PostgreSQL U&"..." identifiers with
+// escapes undecoded, so that scanning writes nothing outside it. Replace
+// every such name in the result with its decoded form, from the arena.
+template <Dialect D>
+bool Parser<D>::decode_unicode_names(ParseResult& result, const char* sql, size_t len) {
+    if constexpr (D != Dialect::PostgreSQL) return true;
+    const char* const end = sql + len;
+    bool ok = true;
+    auto decode = [&](StringRef& name) {
+        if (!name.ptr || name.ptr < sql + 3 || name.ptr > end || name.ptr[-1] != '"' ||
+            name.ptr[-2] != '&' || (name.ptr[-3] != 'U' && name.ptr[-3] != 'u'))
+            return;
+        char* out = static_cast<char*>(arena_.allocate(name.len ? name.len : 1));
+        if (!out) { ok = false; return; }
+        const uint32_t length = Tokenizer<D>::pg_unicode_identifier_name(name.ptr - 3, end, name, out);
+        if (length) name = StringRef{out, length};
+    };
+    decode(result.table_name);
+    decode(result.schema_name);
+    decode(result.database_name);
+    std::vector<AstNode*> pending;
+    if (result.ast) pending.push_back(result.ast);
+    while (!pending.empty()) {
+        AstNode* node = pending.back();
+        pending.pop_back();
+        StringRef value = node->value();
+        const char* before = value.ptr;
+        decode(value);
+        if (value.ptr != before) node->set_value(value);
+        for (AstNode* child = node->first_child; child; child = child->next_sibling)
+            pending.push_back(child);
+    }
+    return ok;
+}
+
+// A statement the arena could not hold, or that needed more lookahead than
+// its budget, is refused: its tree is incomplete.
+// Chains built in loops and nested constructs together can make a tree
+// deeper than any single recursion; consumers walk trees recursively, so a
+// result deeper than kMaxAstDepth is refused like the parser's own depth limit.
+template <Dialect D>
+void Parser<D>::refuse_past_limits(ParseResult& result) {
+    StringRef message;
+    if (arena_.exhausted()) message = {"SQL parse memory limit exceeded", 31};
+    else if (budget_.exhausted) message = {"SQL parse work limit exceeded", 29};
+    // A tree deeper than kMaxAstDepth has more nodes than that, all in the
+    // arena: a smaller arena needs no walk.
+    else if (result.ast && arena_.bytes_used() > kMaxAstDepth * sizeof(AstNode) &&
+             ast_deeper_than(result.ast, kMaxAstDepth))
+        message = {"SQL parse depth limit exceeded", 30};
+    else return;
+    result.status = ParseResult::ERROR;
+    result.ast = nullptr;
+    result.full_input = false;
+    result.error.message = message;
 }
 
 template <Dialect D>
@@ -45,14 +113,26 @@ ParseResult Parser<D>::parse(const char* sql, size_t len) {
     {
         Tokenizer<D> detector;
         detector.set_mysql_backslash_escapes(tokenizer_.mysql_backslash_escapes());
+        detector.set_mysql_ansi_quotes(tokenizer_.mysql_ansi_quotes());
+        detector.set_pg_standard_conforming_strings(tokenizer_.pg_standard_conforming_strings());
         detector.reset(sql, len);
         while (detector.next_token().type != TokenType::TK_EOF) {}
         has_user_variables = detector.has_user_variables();
         has_executable_comments = detector.has_executable_comments();
         has_comments = detector.has_comments();
     }
+    return parse_after_inspection(sql, len, has_user_variables, has_executable_comments, has_comments);
+}
+
+template <Dialect D>
+ParseResult Parser<D>::parse_after_inspection(const char* sql, size_t len, bool has_user_variables,
+                                              bool has_executable_comments, bool has_comments) {
     tokenizer_.reset(sql, len);
+    budget_.start(len);
     ParseResult result = classify_and_dispatch();
+    if (tokenizer_.has_unicode_names() && !decode_unicode_names(result, sql, len))
+        result.status = ParseResult::ERROR;
+    refuse_past_limits(result);
     result.has_user_variables = has_user_variables || tokenizer_.has_user_variables();
     result.has_executable_comments = has_executable_comments || tokenizer_.has_executable_comments();
     result.has_comments = has_comments || tokenizer_.has_comments();
@@ -72,8 +152,12 @@ BatchParseResult Parser<D>::parse_all(const char* sql, size_t len) {
     size_t cursor = 0;
     while (cursor < len) {
         Tokenizer<D> scanner;
-        if constexpr (D == Dialect::MySQL)
+        if constexpr (D == Dialect::MySQL) {
             scanner.set_mysql_backslash_escapes(tokenizer_.mysql_backslash_escapes());
+            scanner.set_mysql_ansi_quotes(tokenizer_.mysql_ansi_quotes());
+        } else {
+            scanner.set_pg_standard_conforming_strings(tokenizer_.pg_standard_conforming_strings());
+        }
         scanner.reset(sql + cursor, len - cursor);
         Token first = scanner.next_token();
         if ((first.type == TokenType::TK_SEMICOLON || first.type == TokenType::TK_EOF) &&
@@ -130,7 +214,11 @@ BatchParseResult Parser<D>::parse_all(const char* sql, size_t len) {
                 ? static_cast<uint32_t>(scanner.error_source().ptr - sql) : statement.offset;
         } else {
             tokenizer_.reset(start, static_cast<size_t>(end - start));
+            budget_.start(static_cast<size_t>(end - start));
             statement.result = classify_and_dispatch();
+            if (tokenizer_.has_unicode_names() && !decode_unicode_names(statement.result, sql, len))
+                statement.result.status = ParseResult::ERROR;
+            refuse_past_limits(statement.result);
             statement.result.has_user_variables = scanner.has_user_variables();
             if (!statement.result.ok() || !statement.result.full_input) {
                 StringRef error = tokenizer_.error_source();
@@ -274,7 +362,11 @@ ParseResult Parser<D>::parse_select() {
     ParseResult r;
     r.stmt_type = StmtType::SELECT;
 
-    CompoundQueryParser<D> compound_parser(tokenizer_, arena_);
+    // Complete operands, as for subqueries, query expressions and DML: an
+    // operator without its operand (`a * FROM t`, `a - end`) fails the parse
+    // instead of being dropped from the tree.
+    CompoundQueryParser<D> compound_parser(tokenizer_, arena_, D == Dialect::MySQL,
+                                          allow_mysql_count_distinct_, allow_mysql_expanded_distinct_);
     compound_parser.set_subquery_callback(&parse_subquery_select<D>);
     AstNode* ast = compound_parser.parse();
 
@@ -293,7 +385,7 @@ template <Dialect D>
 ParseResult Parser<D>::parse_query_expression(TokenType first) {
     ParseResult r;
     r.stmt_type = StmtType::SELECT;
-    CompoundQueryParser<D> parser(tokenizer_, arena_, D == Dialect::MySQL);
+    CompoundQueryParser<D> parser(tokenizer_, arena_, D == Dialect::MySQL, allow_mysql_count_distinct_, allow_mysql_expanded_distinct_);
     parser.set_subquery_callback(&parse_subquery_select<D>);
     r.ast = parser.parse(first);
     r.status = r.ast ? ParseResult::OK : ParseResult::PARTIAL;
@@ -446,6 +538,8 @@ template <Dialect D>
 ParseResult Parser<D>::parse_explain(bool is_describe) {
     ParseResult r;
     r.stmt_type = is_describe ? StmtType::DESCRIBE : StmtType::EXPLAIN;
+    ParseDepthGuard<D> depth(tokenizer_);  // EXPLAIN EXPLAIN ... recurses
+    if (!depth) { r.status = ParseResult::ERROR; scan_to_end(r); return r; }
 
     AstNode* root = make_node(arena_, NodeType::NODE_EXPLAIN_STMT);
     if (!root) { r.status = ParseResult::ERROR; scan_to_end(r); return r; }
@@ -555,18 +649,25 @@ ParseResult Parser<D>::parse_explain(bool is_describe) {
         }
 
         // Table name (possibly qualified)
+        auto refused = [&]() { r.status = ParseResult::ERROR; r.ast = nullptr; scan_to_end(r); return r; };
         AstNode* table_ref = make_node(arena_, NodeType::NODE_TABLE_REF);
+        if (!table_ref) return refused();
         if (tokenizer_.peek().type == TokenType::TK_DOT) {
             tokenizer_.skip();
             Token table_tok = tokenizer_.next_token();
             AstNode* qname = make_node(arena_, NodeType::NODE_QUALIFIED_NAME);
-            qname->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, name.text));
-            qname->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, table_tok.text));
+            AstNode* schema = make_node(arena_, NodeType::NODE_IDENTIFIER, name.text);
+            AstNode* table = make_node(arena_, NodeType::NODE_IDENTIFIER, table_tok.text);
+            if (!qname || !schema || !table) return refused();
+            qname->add_child(schema);
+            qname->add_child(table);
             table_ref->add_child(qname);
             r.schema_name = name.text;
             r.table_name = table_tok.text;
         } else {
-            table_ref->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, name.text));
+            AstNode* table = make_node(arena_, NodeType::NODE_IDENTIFIER, name.text);
+            if (!table) return refused();
+            table_ref->add_child(table);
             r.table_name = name.text;
         }
         root->add_child(table_ref);
@@ -575,7 +676,9 @@ ParseResult Parser<D>::parse_explain(bool is_describe) {
         Token next = tokenizer_.peek();
         if (next.type != TokenType::TK_EOF && next.type != TokenType::TK_SEMICOLON) {
             Token col = tokenizer_.next_token();
-            root->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, col.text));
+            AstNode* column = make_node(arena_, NodeType::NODE_IDENTIFIER, col.text);
+            if (!column) return refused();
+            root->add_child(column);
         }
 
         r.status = ParseResult::OK;
@@ -643,11 +746,16 @@ ParseResult Parser<D>::parse_call() {
         tokenizer_.skip();
         Token proc_name = tokenizer_.next_token();
         AstNode* qname = make_node(arena_, NodeType::NODE_QUALIFIED_NAME);
-        qname->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, name.text));
-        qname->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, proc_name.text));
+        AstNode* schema = make_node(arena_, NodeType::NODE_IDENTIFIER, name.text);
+        AstNode* proc = make_node(arena_, NodeType::NODE_IDENTIFIER, proc_name.text);
+        if (!qname || !schema || !proc) { r.status = ParseResult::ERROR; scan_to_end(r); return r; }
+        qname->add_child(schema);
+        qname->add_child(proc);
         root->add_child(qname);
     } else {
-        root->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, name.text));
+        AstNode* proc = make_node(arena_, NodeType::NODE_IDENTIFIER, name.text);
+        if (!proc) { r.status = ParseResult::ERROR; scan_to_end(r); return r; }
+        root->add_child(proc);
     }
 
     // Parse argument list: (arg1, arg2, ...)
@@ -655,12 +763,13 @@ ParseResult Parser<D>::parse_call() {
         tokenizer_.skip();
         ExpressionParser<D> expr_parser(tokenizer_, arena_);
         if (tokenizer_.peek().type != TokenType::TK_RPAREN) {
+            ChildList root_children(root);
             while (true) {
                 AstNode* arg = expr_parser.parse_argument();
                 if constexpr (D == Dialect::PostgreSQL) {
                     if (!arg) { expr_parser.syntax_error(); break; }
                 }
-                if (arg) root->add_child(arg);
+                if (arg) root_children.add(arg);
                 if (tokenizer_.peek().type == TokenType::TK_COMMA) {
                     tokenizer_.skip();
                 } else {
@@ -689,17 +798,70 @@ ParseResult Parser<D>::parse_do() {
     AstNode* root = make_node(arena_, NodeType::NODE_DO_STMT);
     if (!root) { r.status = ParseResult::ERROR; scan_to_end(r); return r; }
 
-    // Parse expression list: expr [, expr, ...]
-    ExpressionParser<D> expr_parser(tokenizer_, arena_);
-    while (true) {
-        AstNode* expr = expr_parser.parse();
-        if (!expr) break;
-        root->add_child(expr);
-        if (tokenizer_.peek().type == TokenType::TK_COMMA) {
-            tokenizer_.skip();
-        } else {
-            break;
+    if constexpr (D == Dialect::PostgreSQL) {
+        // DO { code | LANGUAGE lang_name } ...: string constants, and a
+        // language given as a non-reserved word or a string constant. The
+        // grammar takes the items in any order and repeated; at least one is
+        // required.
+        ChildList root_children(root);
+        while (true) {
+            Token t = tokenizer_.peek();
+            AstNode* item = nullptr;
+            if (t.type == TokenType::TK_STRING || t.type == TokenType::TK_UNICODE_STRING) {
+                tokenizer_.skip();
+                item = make_node_from_token(arena_, t.type == TokenType::TK_STRING
+                    ? NodeType::NODE_LITERAL_STRING : NodeType::NODE_LITERAL_UNICODE_STRING, t);
+            } else if (PgUtilityParser::word(t, "LANGUAGE")) {
+                tokenizer_.skip();
+                Token name = tokenizer_.next_token();
+                AstNode* value = nullptr;
+                if (name.type == TokenType::TK_STRING || name.type == TokenType::TK_UNICODE_STRING) {
+                    value = make_node_from_token(arena_, name.type == TokenType::TK_STRING
+                        ? NodeType::NODE_LITERAL_STRING : NodeType::NODE_LITERAL_UNICODE_STRING, name);
+                } else if (pg_column_name(name) || pg_type_function_name(name)) {
+                    value = make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, name,
+                        name.source.ptr != name.text.ptr ? FLAG_IDENT_DELIMITED : 0);
+                } else {
+                    tokenizer_.flag_fatal_error_at(name.source);
+                    r.status = ParseResult::ERROR;
+                    scan_to_end(r);
+                    return r;
+                }
+                item = make_node(arena_, NodeType::NODE_PG_DDL_CLAUSE, StringRef{"LANGUAGE", 8});
+                if (item && value) item->add_child(value);
+                else item = nullptr;
+            } else {
+                break;
+            }
+            if (!item) { r.status = ParseResult::ERROR; scan_to_end(r); return r; }
+            root_children.add(item);
         }
+    } else {
+        // DO expr [, expr] ...: a comma must be followed by an expression.
+        ExpressionParser<D> expr_parser(tokenizer_, arena_);
+        ChildList root_children(root);
+        while (true) {
+            AstNode* expr = expr_parser.parse();
+            if (!expr) {
+                if (root->first_child) {
+                    tokenizer_.flag_fatal_error_at(tokenizer_.peek().source);
+                    r.status = ParseResult::ERROR;
+                    scan_to_end(r);
+                    return r;
+                }
+                break;
+            }
+            root_children.add(expr);
+            if (tokenizer_.peek().type != TokenType::TK_COMMA) break;
+            tokenizer_.skip();
+        }
+    }
+    if (!root->first_child) {
+        // Bare DO, or no valid item after it.
+        tokenizer_.flag_fatal_error_at(tokenizer_.peek().source);
+        r.status = ParseResult::ERROR;
+        scan_to_end(r);
+        return r;
     }
 
     r.status = ParseResult::OK;
@@ -729,22 +891,38 @@ ParseResult Parser<D>::parse_load_data() {
         return r;
     }
 
+    auto refused = [&]() { r.status = ParseResult::ERROR; r.ast = nullptr; scan_to_end(r); return r; };
     AstNode* options = make_node(arena_, NodeType::NODE_LOAD_DATA_OPTIONS);
+    if (!options) return refused();
+    ChildList option_children(options);
     bool has_options = false;
+    // An option node labelled `label` (FIELDS TERMINATED BY, ...) holding `text`.
+    auto labelled = [&](StringRef label, StringRef text) -> AstNode* {
+        AstNode* node = make_node(arena_, NodeType::NODE_IDENTIFIER);
+        AstNode* value = make_node(arena_, NodeType::NODE_LITERAL_STRING, text);
+        if (!node || !value) return nullptr;
+        node->set_value(label);
+        node->add_child(value);
+        return node;
+    };
+    auto add_option = [&](AstNode* option) {
+        if (!option) return false;
+        option_children.add(option);
+        has_options = true;
+        return true;
+    };
 
     // Optional: LOW_PRIORITY | CONCURRENT
     Token t = tokenizer_.peek();
     if (t.type == TokenType::TK_LOW_PRIORITY || t.type == TokenType::TK_CONCURRENT) {
         tokenizer_.skip();
-        options->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, t.text));
-        has_options = true;
+        if (!add_option(make_node(arena_, NodeType::NODE_IDENTIFIER, t.text))) return refused();
     }
 
     // Optional: LOCAL
     if (tokenizer_.peek().type == TokenType::TK_LOCAL) {
         Token local_tok = tokenizer_.next_token();
-        options->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, local_tok.text));
-        has_options = true;
+        if (!add_option(make_node(arena_, NodeType::NODE_IDENTIFIER, local_tok.text))) return refused();
     }
 
     // Expect INFILE 'filename'
@@ -753,14 +931,15 @@ ParseResult Parser<D>::parse_load_data() {
     }
 
     Token filename = tokenizer_.next_token();  // string literal
-    root->add_child(make_node(arena_, NodeType::NODE_LITERAL_STRING, filename.text));
+    AstNode* file = make_node(arena_, NodeType::NODE_LITERAL_STRING, filename.text);
+    if (!file) return refused();
+    root->add_child(file);
 
     // Optional: REPLACE | IGNORE
     t = tokenizer_.peek();
     if (t.type == TokenType::TK_REPLACE || t.type == TokenType::TK_IGNORE) {
         tokenizer_.skip();
-        options->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, t.text));
-        has_options = true;
+        if (!add_option(make_node(arena_, NodeType::NODE_IDENTIFIER, t.text))) return refused();
     }
 
     // Expect INTO TABLE table_name
@@ -774,17 +953,23 @@ ParseResult Parser<D>::parse_load_data() {
     // Parse table name
     Token table_name = tokenizer_.next_token();
     AstNode* table_ref = make_node(arena_, NodeType::NODE_TABLE_REF);
+    if (!table_ref) return refused();
     if (tokenizer_.peek().type == TokenType::TK_DOT) {
         tokenizer_.skip();
         Token actual_table = tokenizer_.next_token();
         AstNode* qname = make_node(arena_, NodeType::NODE_QUALIFIED_NAME);
-        qname->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, table_name.text));
-        qname->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, actual_table.text));
+        AstNode* schema = make_node(arena_, NodeType::NODE_IDENTIFIER, table_name.text);
+        AstNode* table = make_node(arena_, NodeType::NODE_IDENTIFIER, actual_table.text);
+        if (!qname || !schema || !table) return refused();
+        qname->add_child(schema);
+        qname->add_child(table);
         table_ref->add_child(qname);
         r.schema_name = table_name.text;
         r.table_name = actual_table.text;
     } else {
-        table_ref->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, table_name.text));
+        AstNode* table = make_node(arena_, NodeType::NODE_IDENTIFIER, table_name.text);
+        if (!table) return refused();
+        table_ref->add_child(table);
         r.table_name = table_name.text;
     }
     root->add_child(table_ref);
@@ -796,8 +981,7 @@ ParseResult Parser<D>::parse_load_data() {
             tokenizer_.skip();
         }
         Token charset = tokenizer_.next_token();
-        options->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, charset.text));
-        has_options = true;
+        if (!add_option(make_node(arena_, NodeType::NODE_IDENTIFIER, charset.text))) return refused();
     }
 
     // Optional FIELDS/COLUMNS clause
@@ -811,13 +995,7 @@ ParseResult Parser<D>::parse_load_data() {
             if (tokenizer_.peek().type == TokenType::TK_BY) tokenizer_.skip();
             Token delim = tokenizer_.next_token();
             // Store as "TERMINATED:<delim>" in an identifier node
-            AstNode* term = make_node(arena_, NodeType::NODE_IDENTIFIER);
-            // Build a combined reference: "FIELDS TERMINATED BY" + value
-            // We'll store the delimiter value as a string literal child
-            term->set_value(StringRef{"TERMINATED", 10});
-            term->add_child(make_node(arena_, NodeType::NODE_LITERAL_STRING, delim.text));
-            options->add_child(term);
-            has_options = true;
+            if (!add_option(labelled(StringRef{"TERMINATED", 10}, delim.text))) return refused();
         }
 
         // [OPTIONALLY] ENCLOSED BY 'char'
@@ -828,11 +1006,7 @@ ParseResult Parser<D>::parse_load_data() {
             tokenizer_.skip();
             if (tokenizer_.peek().type == TokenType::TK_BY) tokenizer_.skip();
             Token encl = tokenizer_.next_token();
-            AstNode* enc = make_node(arena_, NodeType::NODE_IDENTIFIER);
-            enc->set_value(StringRef{"ENCLOSED", 8});
-            enc->add_child(make_node(arena_, NodeType::NODE_LITERAL_STRING, encl.text));
-            options->add_child(enc);
-            has_options = true;
+            if (!add_option(labelled(StringRef{"ENCLOSED", 8}, encl.text))) return refused();
         }
 
         // ESCAPED BY 'char'
@@ -840,11 +1014,7 @@ ParseResult Parser<D>::parse_load_data() {
             tokenizer_.skip();
             if (tokenizer_.peek().type == TokenType::TK_BY) tokenizer_.skip();
             Token esc = tokenizer_.next_token();
-            AstNode* esc_node = make_node(arena_, NodeType::NODE_IDENTIFIER);
-            esc_node->set_value(StringRef{"ESCAPED", 7});
-            esc_node->add_child(make_node(arena_, NodeType::NODE_LITERAL_STRING, esc.text));
-            options->add_child(esc_node);
-            has_options = true;
+            if (!add_option(labelled(StringRef{"ESCAPED", 7}, esc.text))) return refused();
         }
     }
 
@@ -857,11 +1027,7 @@ ParseResult Parser<D>::parse_load_data() {
             tokenizer_.skip();
             if (tokenizer_.peek().type == TokenType::TK_BY) tokenizer_.skip();
             Token start_str = tokenizer_.next_token();
-            AstNode* start_node = make_node(arena_, NodeType::NODE_IDENTIFIER);
-            start_node->set_value(StringRef{"STARTING", 8});
-            start_node->add_child(make_node(arena_, NodeType::NODE_LITERAL_STRING, start_str.text));
-            options->add_child(start_node);
-            has_options = true;
+            if (!add_option(labelled(StringRef{"STARTING", 8}, start_str.text))) return refused();
         }
 
         // TERMINATED BY 'string'
@@ -869,11 +1035,7 @@ ParseResult Parser<D>::parse_load_data() {
             tokenizer_.skip();
             if (tokenizer_.peek().type == TokenType::TK_BY) tokenizer_.skip();
             Token term_str = tokenizer_.next_token();
-            AstNode* term_node = make_node(arena_, NodeType::NODE_IDENTIFIER);
-            term_node->set_value(StringRef{"LINES_TERMINATED", 16});
-            term_node->add_child(make_node(arena_, NodeType::NODE_LITERAL_STRING, term_str.text));
-            options->add_child(term_node);
-            has_options = true;
+            if (!add_option(labelled(StringRef{"LINES_TERMINATED", 16}, term_str.text))) return refused();
         }
     }
 
@@ -881,7 +1043,9 @@ ParseResult Parser<D>::parse_load_data() {
     if (tokenizer_.peek().type == TokenType::TK_IGNORE) {
         tokenizer_.skip();
         Token num = tokenizer_.next_token();
-        options->add_child(make_node(arena_, NodeType::NODE_LITERAL_INT, num.text));
+        AstNode* lines = make_node(arena_, NodeType::NODE_LITERAL_INT, num.text);
+        if (!lines) return refused();
+        option_children.add(lines);
         // consume LINES or ROWS
         t = tokenizer_.peek();
         if (t.type == TokenType::TK_LINES || t.type == TokenType::TK_ROWS) {
@@ -893,11 +1057,14 @@ ParseResult Parser<D>::parse_load_data() {
     // Optional column list: (col1, col2, ...)
     if (tokenizer_.peek().type == TokenType::TK_LPAREN) {
         tokenizer_.skip();
+        ChildList root_children(root);
         while (tokenizer_.peek().type != TokenType::TK_RPAREN &&
                tokenizer_.peek().type != TokenType::TK_EOF) {
             Token col = tokenizer_.next_token();
             if (col.type == TokenType::TK_COMMA) continue;
-            root->add_child(make_node(arena_, NodeType::NODE_COLUMN_REF, col.text));
+            AstNode* column = make_node(arena_, NodeType::NODE_COLUMN_REF, col.text);
+            if (!column) return refused();
+            root_children.add(column);
         }
         if (tokenizer_.peek().type == TokenType::TK_RPAREN) {
             tokenizer_.skip();
@@ -943,6 +1110,7 @@ ParseResult Parser<D>::parse_transaction(const Token& first) {
     else if (!take("TRANSACTION")) fail();
     else {
         bool needs_mode = false;
+        ChildList options(result.ast);  // MySQL repeats characteristics freely
         while (result.status == ParseResult::OK) {
             StringRef mode;
             if (take("READ")) {
@@ -959,7 +1127,7 @@ ParseResult Parser<D>::parse_transaction(const Token& first) {
 
             AstNode* option = make_node(arena_, NodeType::NODE_TRANSACTION_OPTION, mode);
             if (!option) { fail(); break; }
-            result.ast->add_child(option);
+            options.add(option);
             // MySQL requires a comma between transaction characteristics.
             if (tokenizer_.peek().type != TokenType::TK_COMMA) break;
             tokenizer_.skip();
@@ -1186,6 +1354,54 @@ ParseResult Parser<D>::extract_show(const Token& /* first */) {
     ParseResult r;
     r.status = ParseResult::OK;
     r.stmt_type = StmtType::SHOW;
+    if constexpr (D == Dialect::PostgreSQL) {
+        AstNode* root = make_node(arena_, NodeType::NODE_PG_COMMAND_STMT, {"SHOW", 4});
+        auto identifier = [&](const Token& token) {
+            const uint16_t flags = token.type == TokenType::TK_IDENTIFIER && token.source.ptr != token.text.ptr
+                ? FLAG_IDENT_DELIMITED : 0;
+            return make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, token, flags);
+        };
+        Token first = tokenizer_.next_token();
+        const bool quoted = first.type == TokenType::TK_IDENTIFIER && first.source.ptr != first.text.ptr;
+        AstNode* property = nullptr;
+        if (!quoted && first.text.equals_ci("TRANSACTION", 11)) {
+            Token isolation = tokenizer_.next_token();
+            Token level = tokenizer_.next_token();
+            if (!isolation.text.equals_ci("ISOLATION", 9) || !level.text.equals_ci("LEVEL", 5))
+                r.status = ParseResult::ERROR;
+            else property = make_node(arena_, NodeType::NODE_IDENTIFIER, {"transaction_isolation", 21});
+        } else if (!quoted && first.text.equals_ci("TIME", 4) &&
+                   tokenizer_.peek().text.equals_ci("ZONE", 4)) {
+            // SHOW TIME ZONE and SHOW SESSION AUTHORIZATION name a setting in
+            // two words; alone, either first word is an ordinary setting name.
+            tokenizer_.skip();
+            property = make_node(arena_, NodeType::NODE_IDENTIFIER, {"timezone", 8});
+        } else if (!quoted && first.text.equals_ci("SESSION", 7) &&
+                   tokenizer_.peek().text.equals_ci("AUTHORIZATION", 13)) {
+            tokenizer_.skip();
+            property = make_node(arena_, NodeType::NODE_IDENTIFIER, {"session_authorization", 21});
+        } else if (pg_column_name(first) || first.type == TokenType::TK_ALL) {
+            property = identifier(first);
+            ChildList parts(nullptr);  // a name has as many parts as the input gives
+            while (property && tokenizer_.peek().type == TokenType::TK_DOT) {
+                tokenizer_.skip();
+                Token component = tokenizer_.next_token();
+                if (!pg_column_name(component)) { r.status = ParseResult::ERROR; break; }
+                if (property->type != NodeType::NODE_QUALIFIED_NAME) {
+                    AstNode* qualified = make_node(arena_, NodeType::NODE_QUALIFIED_NAME);
+                    if (!qualified) { r.status = ParseResult::ERROR; break; }
+                    qualified->add_child(property);
+                    property = qualified;
+                    parts = ChildList(qualified);
+                }
+                AstNode* part = identifier(component);
+                if (!part) { r.status = ParseResult::ERROR; break; }
+                parts.add(part);
+            }
+        } else r.status = ParseResult::ERROR;
+        if (!root || !property) r.status = ParseResult::ERROR;
+        else { root->add_child(property); r.ast = root; }
+    }
     scan_to_end(r);
     return r;
 }
@@ -1361,7 +1577,7 @@ ParseResult Parser<D>::parse_with() {
         return r;
     }
     if constexpr (D == Dialect::MySQL) {
-        r.ast = parse_mysql_with(tokenizer_, arena_, true);
+        r.ast = parse_mysql_with(tokenizer_, arena_, true, allow_mysql_count_distinct_, allow_mysql_expanded_distinct_);
         if (r.ast) {
             const AstNode* main = r.ast->first_child;
             while (main && main->type == NodeType::NODE_CTE_DEFINITION) main = main->next_sibling;

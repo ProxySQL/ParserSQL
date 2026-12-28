@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "sql_parser/parser.h"
+#include "sql_parser/emitter.h"
 #include <cstring>
 #include <string>
 
@@ -1122,7 +1123,10 @@ TEST(PgSQLSetP3, SetSchemaUnquoted) {
 // ----------------------------------------------------------------------------
 TEST(PgSQLSetP4, SetSeedFloat) {
     Parser<Dialect::PostgreSQL> parser;
-    const char* sql = "SET SEED 0.5";
+    // PostgreSQL 17 requires TO or = here, as for any setting.
+    const char* bare = "SET SEED 0.5";
+    EXPECT_NE(parser.parse(bare, strlen(bare)).status, ParseResult::OK);
+    const char* sql = "SET SEED TO 0.5";
     auto r = parser.parse(sql, strlen(sql));
     EXPECT_EQ(r.status, ParseResult::OK);
     const AstNode* id = first_target_identifier(r.ast);
@@ -1360,6 +1364,21 @@ TEST(PgSQLSetRole, LocalRoleCarriesScope) {
     EXPECT_EQ(c->first_child->next_sibling->type, NodeType::NODE_LITERAL_STRING);
 }
 
+// SESSION is the default scope: SET SESSION ROLE is SET ROLE.
+TEST(PgSQLSetRole, SessionRoleIsSetRole) {
+    Parser<Dialect::PostgreSQL> parser;
+    for (const char* sql : {"SET SESSION ROLE admin", "set session role 'admin'", "SET SESSION ROLE NONE"}) {
+        auto r = parser.parse(sql, strlen(sql));
+        EXPECT_EQ(r.status, ParseResult::OK) << sql;
+        EXPECT_FALSE(r.has_remaining()) << sql;
+        const AstNode* c = first_set_child(r.ast);
+        ASSERT_NE(c, nullptr) << sql;
+        EXPECT_EQ(c->type, NodeType::NODE_SET_ROLE) << sql;
+        ASSERT_NE(c->first_child, nullptr) << sql;
+        EXPECT_EQ(c->first_child->next_sibling, nullptr) << sql;  // the value only, no scope
+    }
+}
+
 // ---- SET SESSION AUTHORIZATION ---------------------------------------------
 TEST(PgSQLSetSessionAuth, QuotedName) {
     Parser<Dialect::PostgreSQL> parser;
@@ -1450,8 +1469,31 @@ TEST(PgSQLSetTimeZoneInterval, FullLiteralPreserved) {
     EXPECT_EQ(r.status, ParseResult::OK);
     const AstNode* v = first_value(r.ast);
     ASSERT_NE(v, nullptr);
-    EXPECT_EQ(v->type, NodeType::NODE_LITERAL_STRING);
-    EXPECT_EQ(std::string(v->value_ptr, v->value_len), "INTERVAL '1' HOUR");
+    ASSERT_TRUE(r.full_input);
+    ASSERT_EQ(v->type, NodeType::NODE_PG_INTERVAL);
+    EXPECT_EQ(std::string(v->source_ptr, v->source_len), "INTERVAL '1' HOUR");
+    ASSERT_NE(v->first_child, nullptr);
+    EXPECT_EQ(v->first_child->type, NodeType::NODE_LITERAL_STRING);
+    EXPECT_EQ(std::string(v->first_child->value_ptr, v->first_child->value_len), "1");
+    const auto* qualifier = v->first_child->next_sibling;
+    ASSERT_NE(qualifier, nullptr);
+    EXPECT_EQ(qualifier->type, NodeType::NODE_TYPE_NAME);
+    EXPECT_EQ(std::string(qualifier->value_ptr, qualifier->value_len), "HOUR");
+    Arena output;
+    Emitter<Dialect::PostgreSQL> emitter(output);
+    emitter.emit(v);
+    const auto emitted = emitter.result();
+    const std::string rhs(emitted.ptr, emitted.len);
+    EXPECT_EQ(rhs, "INTERVAL '1' HOUR");
+    Parser<Dialect::PostgreSQL> roundtrip;
+    const std::string rewritten = "SET TIME ZONE " + rhs;
+    const auto reparsed = roundtrip.parse(rewritten.data(), rewritten.size());
+    ASSERT_TRUE(reparsed.ok());
+    ASSERT_TRUE(reparsed.full_input);
+    const auto* again = first_value(reparsed.ast);
+    ASSERT_NE(again, nullptr);
+    ASSERT_EQ(again->type, NodeType::NODE_PG_INTERVAL);
+    EXPECT_EQ(std::string(again->source_ptr, again->source_len), rhs);
 }
 
 // ---- Clearly-malformed SET surfaces ERROR ----------------------------------

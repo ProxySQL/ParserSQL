@@ -37,6 +37,7 @@
 # Build artifacts
 libsqlparser.a
 sqlengine
+__pycache__/
 run_tests
 run_tests_debug
 corpus_test

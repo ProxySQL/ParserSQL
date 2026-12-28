@@ -33,25 +33,99 @@ inline bool is_aggregate_function(const sql_parser::AstNode* expr) {
 }
 
 // Check if an expression has any column references or aggregate functions
-// (aggregate functions depend on row data and must not be folded)
+// (aggregate functions depend on row data and must not be folded). Iterative:
+// chains are as long as the parser allows. Too deep a tree counts as having
+// one, so it is left alone.
 inline bool has_column_ref(const sql_parser::AstNode* expr) {
     if (!expr) return false;
-    switch (expr->type) {
-        case sql_parser::NodeType::NODE_COLUMN_REF:
-        case sql_parser::NodeType::NODE_QUALIFIED_NAME:
-            return true;
-        case sql_parser::NodeType::NODE_IDENTIFIER:
-            // Identifiers in expression context are column references
-            return true;
-        case sql_parser::NodeType::NODE_FUNCTION_CALL:
-            // Aggregate functions depend on row data, not foldable
-            if (is_aggregate_function(expr)) return true;
+    return !sql_parser::walk_subtree(expr, [](const sql_parser::AstNode* node, const sql_parser::AstNode*) {
+        switch (node->type) {
+            case sql_parser::NodeType::NODE_COLUMN_REF:
+            case sql_parser::NodeType::NODE_QUALIFIED_NAME:
+            case sql_parser::NodeType::NODE_IDENTIFIER:  // a column reference in expression context
+                return sql_parser::WalkStep::Stop;
+            case sql_parser::NodeType::NODE_FUNCTION_CALL:
+                // Aggregate functions depend on row data, not foldable
+                return is_aggregate_function(node) ? sql_parser::WalkStep::Stop : sql_parser::WalkStep::Into;
+            default:
+                return sql_parser::WalkStep::Into;
+        }
+    });
+}
+
+// Evaluates a constant expression and replaces it with the literal result.
+// Returns true if folded.
+template <sql_parser::Dialect D>
+inline bool fold_constant(sql_parser::AstNode* expr,
+                          FunctionRegistry<D>& functions,
+                          sql_parser::Arena& arena) {
+    // Null resolver — any column reference attempt returns null
+    auto null_resolve = [](sql_parser::StringRef) -> Value {
+        return value_null();
+    };
+
+    Value result = evaluate_expression<D>(expr, null_resolve, functions, arena);
+
+    if (result.is_null()) {
+        expr->type = sql_parser::NodeType::NODE_LITERAL_NULL;
+        expr->first_child = nullptr;
+        expr->value_ptr = "NULL";  // emitted as written, `x = NULL`, never `x = `
+        expr->value_len = 4;
+        return true;
+    }
+
+    // Replace node with appropriate literal type
+    switch (result.tag) {
+        case Value::TAG_INT64: {
+            // Format integer as string in arena
+            char tmp[32];
+            int n = std::snprintf(tmp, sizeof(tmp), "%lld",
+                                  static_cast<long long>(result.int_val));
+            if (n > 0) {
+                char* buf = static_cast<char*>(arena.allocate(static_cast<uint32_t>(n)));
+                std::memcpy(buf, tmp, static_cast<size_t>(n));
+                expr->type = sql_parser::NodeType::NODE_LITERAL_INT;
+                expr->value_ptr = buf;
+                expr->value_len = static_cast<uint32_t>(n);
+                expr->first_child = nullptr;
+                return true;
+            }
             break;
+        }
+        case Value::TAG_DOUBLE: {
+            char tmp[64];
+            int n = std::snprintf(tmp, sizeof(tmp), "%g", result.double_val);
+            if (n > 0) {
+                char* buf = static_cast<char*>(arena.allocate(static_cast<uint32_t>(n)));
+                std::memcpy(buf, tmp, static_cast<size_t>(n));
+                expr->type = sql_parser::NodeType::NODE_LITERAL_FLOAT;
+                expr->value_ptr = buf;
+                expr->value_len = static_cast<uint32_t>(n);
+                expr->first_child = nullptr;
+                return true;
+            }
+            break;
+        }
+        case Value::TAG_STRING: {
+            expr->type = sql_parser::NodeType::NODE_LITERAL_STRING;
+            expr->value_ptr = result.str_val.ptr;
+            expr->value_len = result.str_val.len;
+            expr->first_child = nullptr;
+            return true;
+        }
+        case Value::TAG_BOOL: {
+            const char* s = result.bool_val ? "TRUE" : "FALSE";
+            uint32_t len = result.bool_val ? 4 : 5;
+            char* buf = static_cast<char*>(arena.allocate(len));
+            std::memcpy(buf, s, len);
+            expr->type = sql_parser::NodeType::NODE_LITERAL_INT;
+            expr->value_ptr = buf;
+            expr->value_len = len;
+            expr->first_child = nullptr;
+            return true;
+        }
         default:
             break;
-    }
-    for (const sql_parser::AstNode* c = expr->first_child; c; c = c->next_sibling) {
-        if (has_column_ref(c)) return true;
     }
     return false;
 }
@@ -62,98 +136,29 @@ template <sql_parser::Dialect D>
 inline bool try_fold(sql_parser::AstNode* expr,
                      FunctionRegistry<D>& functions,
                      sql_parser::Arena& arena) {
-    if (!expr) return false;
-
-    // Don't fold leaf literals — already constant
-    switch (expr->type) {
-        case sql_parser::NodeType::NODE_LITERAL_INT:
-        case sql_parser::NodeType::NODE_LITERAL_FLOAT:
-        case sql_parser::NodeType::NODE_LITERAL_STRING:
-        case sql_parser::NodeType::NODE_LITERAL_NULL:
-            return false;
-        default:
-            break;
-    }
-
-    // If this expression has no column refs, try to evaluate it
-    if (!has_column_ref(expr)) {
-        // Null resolver — any column reference attempt returns null
-        auto null_resolve = [](sql_parser::StringRef) -> Value {
-            return value_null();
-        };
-
-        Value result = evaluate_expression<D>(expr, null_resolve, functions, arena);
-
-        if (result.is_null()) {
-            expr->type = sql_parser::NodeType::NODE_LITERAL_NULL;
-            expr->first_child = nullptr;
-            expr->value_ptr = nullptr;
-            expr->value_len = 0;
-            return true;
-        }
-
-        // Replace node with appropriate literal type
-        switch (result.tag) {
-            case Value::TAG_INT64: {
-                // Format integer as string in arena
-                char tmp[32];
-                int n = std::snprintf(tmp, sizeof(tmp), "%lld",
-                                      static_cast<long long>(result.int_val));
-                if (n > 0) {
-                    char* buf = static_cast<char*>(arena.allocate(static_cast<uint32_t>(n)));
-                    std::memcpy(buf, tmp, static_cast<size_t>(n));
-                    expr->type = sql_parser::NodeType::NODE_LITERAL_INT;
-                    expr->value_ptr = buf;
-                    expr->value_len = static_cast<uint32_t>(n);
-                    expr->first_child = nullptr;
-                    return true;
-                }
-                break;
-            }
-            case Value::TAG_DOUBLE: {
-                char tmp[64];
-                int n = std::snprintf(tmp, sizeof(tmp), "%g", result.double_val);
-                if (n > 0) {
-                    char* buf = static_cast<char*>(arena.allocate(static_cast<uint32_t>(n)));
-                    std::memcpy(buf, tmp, static_cast<size_t>(n));
-                    expr->type = sql_parser::NodeType::NODE_LITERAL_FLOAT;
-                    expr->value_ptr = buf;
-                    expr->value_len = static_cast<uint32_t>(n);
-                    expr->first_child = nullptr;
-                    return true;
-                }
-                break;
-            }
-            case Value::TAG_STRING: {
-                expr->type = sql_parser::NodeType::NODE_LITERAL_STRING;
-                expr->value_ptr = result.str_val.ptr;
-                expr->value_len = result.str_val.len;
-                expr->first_child = nullptr;
-                return true;
-            }
-            case Value::TAG_BOOL: {
-                const char* s = result.bool_val ? "TRUE" : "FALSE";
-                uint32_t len = result.bool_val ? 4 : 5;
-                char* buf = static_cast<char*>(arena.allocate(len));
-                std::memcpy(buf, s, len);
-                expr->type = sql_parser::NodeType::NODE_LITERAL_INT;
-                expr->value_ptr = buf;
-                expr->value_len = len;
-                expr->first_child = nullptr;
-                return true;
-            }
+    // Each operand folds on its own. The first child is folded by the loop,
+    // not by recursion, so that a left-deep chain (`a + 1 - b ...`, as long
+    // as the parser allows) does not recurse along its length.
+    bool any_folded = false;
+    while (expr) {
+        // Don't fold leaf literals — already constant
+        switch (expr->type) {
+            case sql_parser::NodeType::NODE_LITERAL_INT:
+            case sql_parser::NodeType::NODE_LITERAL_FLOAT:
+            case sql_parser::NodeType::NODE_LITERAL_STRING:
+            case sql_parser::NodeType::NODE_LITERAL_NULL:
+                return any_folded;
             default:
                 break;
         }
-        return false;
-    }
-
-    // Has column refs — try to fold children (partial folding)
-    bool any_folded = false;
-    for (sql_parser::AstNode* c = expr->first_child; c; c = c->next_sibling) {
-        if (try_fold<D>(c, functions, arena)) {
-            any_folded = true;
+        // If this expression has no column refs, try to evaluate it
+        if (!has_column_ref(expr)) return fold_constant<D>(expr, functions, arena) || any_folded;
+        // Has column refs — try to fold children (partial folding)
+        for (sql_parser::AstNode* c = expr->first_child ? expr->first_child->next_sibling : nullptr;
+             c; c = c->next_sibling) {
+            if (try_fold<D>(c, functions, arena)) any_folded = true;
         }
+        expr = expr->first_child;
     }
     return any_folded;
 }

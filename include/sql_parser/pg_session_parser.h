@@ -74,6 +74,7 @@ public:
 private:
     Tokenizer<Dialect::PostgreSQL>& tok_;
     Arena& arena_;
+    ChildAppendIndex appends_;
     bool failed_ = false;
 
     static bool word(const Token& token, std::string_view value) {
@@ -97,7 +98,7 @@ private:
     }
     void add(AstNode* parent, AstNode* child) {
         if (!parent || !child) { fail(); return; }
-        parent->add_child(child);
+        appends_.append(arena_, parent, child);  // constant time (lists the input makes long)
     }
     void syntax(AstNode* parent) { add(parent, token_node(NodeType::NODE_PG_DDL_SYNTAX, tok_.next_token())); }
     bool take(const char* value, AstNode* parent) {

@@ -8,6 +8,20 @@
 
 namespace sql_parser {
 
+// Deepest parse tree a parser returns (the root counts as one level), and the
+// recursion bound of the parse-time checks that walk a subtree. Recursive
+// tree walkers can rely on it. Nesting (parentheses, subqueries, calls) is
+// bounded by the parser's own recursion limit of 128; what reaches this
+// bound is a left-deep chain of a non-associative operator (`a + b - c ...`),
+// one level a link, so such a chain has about 2,000 terms at most. Measured
+// on such chains, parse plus every library consumer (emitter, digest,
+// parameterization) needs
+// at most about 270 KiB of stack, the emitter taking about 55 bytes a level.
+// The engine (sql_engine) has larger frames and accepts less nesting: see
+// sql_engine/engine_depth.h.
+inline constexpr size_t kMaxAstDepth = 2048;
+
+
 // -- Dialect --
 
 enum class Dialect : uint8_t {
@@ -228,7 +242,8 @@ enum class NodeType : uint16_t {
 
     // Compound query nodes
     NODE_COMPOUND_QUERY,       // root for UNION/INTERSECT/EXCEPT
-    NODE_SET_OPERATION,        // operator (UNION, INTERSECT, EXCEPT) with ALL flag
+    NODE_SET_OPERATION,        // operator (UNION, INTERSECT, EXCEPT) with ALL flag; two
+                               // operands, or more for a long EXCEPT chain (left fold)
 
     // EXPLAIN/DESCRIBE
     NODE_EXPLAIN_STMT,
@@ -398,6 +413,24 @@ enum class NodeType : uint16_t {
     NODE_MYSQL_PARTITION_DEF, // PARTITION/SUBPARTITION; name, values, options and subpartitions
     NODE_MYSQL_PARTITION_ACTION, // standalone ALTER partition command; structured operands
     NODE_MYSQL_PARTITION_NAMES, // comma-separated partition identifiers
+
+    // PostgreSQL U&'...' [UESCAPE '<char>'] string constant. value is the
+    // undecoded body; source is the whole spelling, UESCAPE clause included.
+    // A separate kind from NODE_LITERAL_STRING so that no consumer reads the
+    // escaped body as the string's value.
+    NODE_LITERAL_UNICODE_STRING,
+
+    NODE_MYSQL_LIKE_ESCAPE, // value=LIKE or NOT LIKE; operand, pattern and escape children
+
+    // MySQL table reference list nested in a join: the parenthesized
+    // `(t1, t2)` / `(t1 JOIN t2 ON ...)` (source includes the parentheses),
+    // or, with flag 1, the unparenthesized right operand of a join whose
+    // condition follows a nested join (`a LEFT JOIN b JOIN c ON x ON y`).
+    // Children as in NODE_FROM_CLAUSE: first table reference, then comma
+    // entries and NODE_JOIN_CLAUSE entries.
+    NODE_MYSQL_TABLE_GROUP,
+    NODE_MYSQL_TEMPORAL_LITERAL, // value=DATE/TIME/TIMESTAMP as written; string literal child
+    NODE_MYSQL_BINARY_CAST, // value=BINARY as written; one operand child (deprecated `BINARY expr`)
 
 };
 

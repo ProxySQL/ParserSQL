@@ -13,10 +13,20 @@ namespace sql_parser {
 
 struct ParserConfig {
     size_t arena_block_size = 65536;    // 64KB
-    size_t arena_max_size = 1048576;    // 1MB
+    // 4 MiB: about 20,000 nodes
+    // per MiB, enough for an ORM's 10,000-term OR. Blocks are taken as needed.
+    size_t arena_max_size = 4 * 1024 * 1024;
     size_t stmt_cache_capacity = 128;
+    bool allow_mysql_count_distinct = false;
+    bool allow_mysql_expanded_distinct = false;
     size_t max_parse_depth = 128; // Capped at 128 to bound recursive parser stack use.
+    // Identify references in SQL with unresolved client-side bind markers.
+    bool allow_mysql_named_placeholders = false;
     bool mysql_backslash_escapes = true; // Set false for NO_BACKSLASH_ESCAPES.
+    // PostgreSQL standard_conforming_strings: false makes a backslash escape
+    // the next character in '...' strings and rejects U&'...' strings.
+    bool pg_standard_conforming_strings = true;
+    bool mysql_ansi_quotes = false;
 };
 
 template <Dialect D>
@@ -44,8 +54,28 @@ public:
     // Reset the arena. Call after each query is fully processed.
     void reset();
 
+    // MySQL string escape mode for the following parse(), parse_all() and
+    // parse_and_cache() calls: true (the default, and ParserConfig's
+    // mysql_backslash_escapes) makes a backslash escape the next character in
+    // '...' and "..." strings and quoted user-variable names; false matches the
+    // server's NO_BACKSLASH_ESCAPES SQL mode. A caller that serves sessions with
+    // different SQL modes sets it before each call. No effect for PostgreSQL.
+    void set_mysql_backslash_escapes(bool enabled) { tokenizer_.set_mysql_backslash_escapes(enabled); }
+    bool mysql_backslash_escapes() const { return tokenizer_.mysql_backslash_escapes(); }
+    // ANSI_QUOTES treats double quotes as identifier delimiters.
+    void set_mysql_ansi_quotes(bool enabled) { tokenizer_.set_mysql_ansi_quotes(enabled); }
+
+    // PostgreSQL standard_conforming_strings for the following parse(),
+    // parse_all() and parse_and_cache() calls: true (the default, and
+    // ParserConfig's pg_standard_conforming_strings) reads '...' strings
+    // without backslash escapes; false reads them like E'...' strings and
+    // rejects U&'...' strings, as the server does. No effect for MySQL.
+    void set_pg_standard_conforming_strings(bool enabled) { tokenizer_.set_pg_standard_conforming_strings(enabled); }
+    bool pg_standard_conforming_strings() const { return tokenizer_.pg_standard_conforming_strings(); }
+
     // Access the arena (for emitter use)
     Arena& arena() { return arena_; }
+    const Arena& arena() const { return arena_; }
 
     // Prepared statement support
     ParseResult parse_and_cache(const char* sql, size_t len, uint32_t stmt_id);
@@ -53,9 +83,14 @@ public:
     void prepare_cache_evict(uint32_t stmt_id);
 
 private:
+    ParseResult parse_after_inspection(const char* sql, size_t len, bool has_user_variables,
+                                       bool has_executable_comments, bool has_comments);
     Arena arena_;
     Tokenizer<D> tokenizer_;
+    ParseBudget budget_;
     StmtCache stmt_cache_;
+    bool allow_mysql_count_distinct_ = false;
+    bool allow_mysql_expanded_distinct_ = false;
 
     // Classifier: dispatches to the right extractor/parser
     ParseResult classify_and_dispatch();
@@ -100,6 +135,13 @@ private:
 
     // Scan forward to semicolon or EOF, set result.remaining
     void scan_to_end(ParseResult& result);
+
+    // Decodes the U&"..." names the tokenizer left undecoded; false when the
+    // arena cannot hold them.
+    bool decode_unicode_names(ParseResult& result, const char* sql, size_t len);
+
+    // Refuses a result past the arena, the token budget or kMaxAstDepth.
+    void refuse_past_limits(ParseResult& result);
 };
 
 } // namespace sql_parser

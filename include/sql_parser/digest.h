@@ -81,6 +81,14 @@ public:
         return compute_token_level(sql, len);
     }
 
+    // MySQL string escape mode of the token-level digest; see
+    // Parser::set_mysql_backslash_escapes(). With the wrong mode a string such
+    // as 'a\' is read with a different end, and the normalized text and hash
+    // differ from the server's view of the statement. The AST digest does not
+    // depend on it: the AST was tokenized by the parser in its own mode.
+    void set_mysql_backslash_escapes(bool enabled) { mysql_backslash_escapes_ = enabled; }
+    bool mysql_backslash_escapes() const { return mysql_backslash_escapes_; }
+
     // The same token-level digest, also reporting in 'trace' what the
     // normalized text no longer shows. One tokenizer pass either way.
     DigestResult compute(const char* sql, size_t len, DigestTrace& trace) {
@@ -95,6 +103,7 @@ public:
 
 private:
     Arena& arena_;
+    bool mysql_backslash_escapes_ = true;
     DigestTrace* trace_ = nullptr;
     const char* input_ = nullptr;
 
@@ -109,6 +118,7 @@ private:
         return type == TokenType::TK_INTEGER ||
                type == TokenType::TK_FLOAT ||
                type == TokenType::TK_STRING ||
+               type == TokenType::TK_UNICODE_STRING ||
                type == TokenType::TK_HEX_LITERAL ||
                type == TokenType::TK_BIT_LITERAL;
     }
@@ -216,6 +226,7 @@ private:
     // Token-level digest: walk tokens, normalize, hash
     DigestResult compute_token_level(const char* sql, size_t len) {
         Tokenizer<D> tok;
+        if constexpr (D == Dialect::MySQL) tok.set_mysql_backslash_escapes(mysql_backslash_escapes_);
         tok.reset(sql, len);
         input_ = sql;
         StringBuilder sb(arena_);

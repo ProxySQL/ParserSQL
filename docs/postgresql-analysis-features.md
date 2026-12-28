@@ -140,6 +140,8 @@ expressions. Their new node kinds support traversal and SQL reconstruction;
 parameterization remains conservative about unsupported contexts.
 
 Additional expression forms include `VARIADIC` arguments, array slices,
+nested bracket lists inside `ARRAY[...]` (`ARRAY[[1, 2], [3, 4]]`, emitted as
+the equivalent `ARRAY[ARRAY[1, 2], ARRAY[3, 4]]`; the server checks dimensions),
 `ILIKE`/`SIMILAR TO` and `ESCAPE`, SQL `POSITION`/`OVERLAY`, `IS JSON` predicates,
 and `ORDER BY ... USING` in queries, aggregates and windows. PostgreSQL bit and
 hexadecimal literals preserve their prefixes. Nested joins, join USING aliases,

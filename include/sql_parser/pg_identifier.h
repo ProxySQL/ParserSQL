@@ -105,6 +105,23 @@ inline bool pg_keyword(const Token& token) {
     return false;
 }
 
+// A cheap prefilter for the keyword lists below: one bit per (length,
+// first letter) pair that some listed word has. A word outside the filter
+// is not listed, which spares the search for ordinary names.
+template <size_t N>
+struct PgWordFilter {
+    uint32_t mask[18] = {};
+    constexpr explicit PgWordFilter(const StringRef (&words)[N]) {
+        for (size_t i = 0; i < N; ++i)
+            if (words[i].len < 18) mask[words[i].len] |= 1u << ((words[i].ptr[0] | 0x20) - 'a');
+    }
+    bool may_contain(const StringRef& word) const {
+        if (word.len >= 18 || word.len == 0) return false;
+        const unsigned c = static_cast<unsigned char>(word.ptr[0]) | 0x20u;
+        return c >= 'a' && c <= 'z' && (mask[word.len] >> (c - 'a') & 1u);
+    }
+};
+
 // ColLabel after a dot accepts identifiers and all keyword categories.
 inline bool pg_column_label(const Token& token) {
     if (token.type == TokenType::TK_IDENTIFIER) return true;
@@ -146,6 +163,8 @@ inline bool pg_column_name(const Token& token) {
         {"verbose", 7}, {"when", 4}, {"where", 5}, {"window", 6},
         {"with", 4},
     };
+    static constexpr PgWordFilter filter(excluded);
+    if (!filter.may_contain(token.text)) return true;
     size_t lo = 0, hi = sizeof(excluded) / sizeof(excluded[0]);
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
@@ -205,6 +224,8 @@ inline bool pg_type_function_name(const Token& token) {
         {"xmlparse", 8}, {"xmlpi", 5}, {"xmlroot", 7}, {"xmlserialize", 12},
         {"xmltable", 8},
     };
+    static constexpr PgWordFilter filter(excluded);
+    if (!filter.may_contain(token.text)) return true;
     size_t lo = 0, hi = sizeof(excluded) / sizeof(excluded[0]);
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
@@ -215,6 +236,30 @@ inline bool pg_type_function_name(const Token& token) {
         else lo = mid + 1;
     }
     return true;
+}
+
+// Keywords that cannot be a column label without AS (`SELECT 1 year` is a
+// syntax error, `SELECT 1 AS year` is not): PostgreSQL 17 keywords outside
+// BareColLabel, checked one by one against a PostgreSQL 17.6 server. ISNULL
+// and NOTNULL are postfix operators there (`SELECT a notnull`).
+inline bool pg_requires_as_label(const Token& token) {
+    if (token.text.empty() || token.source.ptr != token.text.ptr) return false;
+    static constexpr StringRef keywords[] = {
+        {"array", 5}, {"as", 2}, {"char", 4}, {"character", 9}, {"create", 6}, {"day", 3},
+        {"except", 6}, {"fetch", 5}, {"filter", 6}, {"for", 3}, {"from", 4}, {"grant", 5},
+        {"group", 5}, {"having", 6}, {"hour", 4}, {"intersect", 9}, {"into", 4}, {"isnull", 6},
+        {"limit", 5}, {"minute", 6}, {"month", 5}, {"notnull", 7}, {"offset", 6}, {"on", 2},
+        {"order", 5}, {"over", 4},
+        {"overlaps", 8}, {"precision", 9}, {"returning", 9}, {"second", 6}, {"to", 2},
+        {"union", 5}, {"varying", 7}, {"where", 5}, {"window", 6}, {"with", 4},
+        {"within", 6}, {"without", 7}, {"year", 4},
+    };
+    static constexpr PgWordFilter filter(keywords);
+    if (!filter.may_contain(token.text)) return false;
+    for (const StringRef& keyword : keywords)
+        if (ci_cmp(token.text.ptr, token.text.len, keyword.ptr, static_cast<uint8_t>(keyword.len)) == 0)
+            return true;
+    return false;
 }
 
 } // namespace sql_parser

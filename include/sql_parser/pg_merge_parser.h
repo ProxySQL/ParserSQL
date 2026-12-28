@@ -33,6 +33,7 @@ public:
             if (take("(")) {
                 AstNode* cols = node(NodeType::NODE_CONFLICT_TARGET);
                 if (!cols) return error();
+                ChildList cols_children(cols);
                 do {
                     Token start = tok_.peek();
                     AstNode* value = expr_.parse_complete();
@@ -44,7 +45,7 @@ public:
                         value->type == NodeType::NODE_PG_TRIM || value->type == NodeType::NODE_PG_NORMALIZE ||
                         value->type == NodeType::NODE_PG_JSON_XML;
                     if (!column && !expression && !function) return error();
-                    cols->add_child(value);
+                    cols_children.add(value);
                 } while (take(","));
                 if (!take(")")) return error();
                 conflict->add_child(cols);
@@ -70,10 +71,11 @@ public:
                 action->set_value(ref("UPDATE"));
                 AstNode* assignments = set_clause();
                 if (!assignments) return error();
+                ChildList action_children(action);
                 for (AstNode* c = assignments->first_child; c;) {
                     AstNode* next = c->next_sibling;
                     c->next_sibling = nullptr;
-                    action->add_child(c);
+                    action_children.add(c);
                     c = next;
                 }
                 if (is("WHERE")) {
@@ -152,6 +154,7 @@ public:
         if (!condition) return error();
         root->add_child(clause("ON", condition));
         if (!is("WHEN")) return error();
+        ChildList root_children(root);
         while (take("WHEN")) {
             bool unmatched = take("NOT");
             if (!take("MATCHED")) return error();
@@ -184,7 +187,7 @@ public:
                 if (!insert_source(action, true)) return error();
             } else return error();
             branch->add_child(clause("THEN", action));
-            root->add_child(branch);
+            root_children.add(branch);
         }
         if (!returning(root)) return error();
         return root;
@@ -224,10 +227,11 @@ private:
             AstNode* qualified = node(NodeType::NODE_QUALIFIED_NAME);
             if (!qualified) return error();
             qualified->add_child(name);
+            ChildList qualified_children(qualified);
             do {
                 AstNode* part = identifier();
                 if (!part) return nullptr;
-                qualified->add_child(part);
+                qualified_children.add(part);
             } while (take("."));
             return qualified;
         }
@@ -276,43 +280,49 @@ private:
         }
         return name;
     }
-    bool valid_sources(const AstNode* ast) {
-        if (ast->type == NodeType::NODE_TABLE_REF) {
-            const AstNode* name = ast->first_child;
-            if (!name) return false;
-            const bool qualified = name->type == NodeType::NODE_QUALIFIED_NAME;
-            if (qualified) name = name->first_child;
-            if (name && name->type == NodeType::NODE_IDENTIFIER) {
-                bool first = true;
-                do {
-                    StringRef source = name->source().empty() ? name->value() : name->source();
-                    if (source.empty()) return false;
-                    Tok checker;
-                    checker.reset(source.ptr, source.len);
-                    Token token = checker.next_token();
-                    if (first ? !pg_column_name(token) : !pg_column_label(token)) return false;
-                    first = false;
-                    name = qualified ? name->next_sibling : nullptr;
-                } while (name);
-            }
+    // Every table reference under `root` names its relation with valid
+    // PostgreSQL identifiers.
+    bool valid_sources(const AstNode* root) {
+        return walk_subtree(root, [](const AstNode* ast, const AstNode*) {
+            if (ast->type == NodeType::NODE_TABLE_REF && !valid_relation_name(ast)) return WalkStep::Stop;
+            return WalkStep::Into;
+        });
+    }
+    static bool valid_relation_name(const AstNode* ast) {
+        const AstNode* name = ast->first_child;
+        if (!name) return false;
+        const bool qualified = name->type == NodeType::NODE_QUALIFIED_NAME;
+        if (qualified) name = name->first_child;
+        if (name && name->type == NodeType::NODE_IDENTIFIER) {
+            bool first = true;
+            do {
+                StringRef source = name->source().empty() ? name->value() : name->source();
+                if (source.empty()) return false;
+                Tok checker;
+                checker.reset(source.ptr, source.len);
+                Token token = checker.next_token();
+                if (first ? !pg_column_name(token) : !pg_column_label(token)) return false;
+                first = false;
+                name = qualified ? name->next_sibling : nullptr;
+            } while (name);
         }
-        for (const AstNode* c = ast->first_child; c; c = c->next_sibling)
-            if (!valid_sources(c)) return false;
         return true;
     }
     AstNode* set_clause() {
         if (!take("SET")) return error();
         AstNode* result = node(NodeType::NODE_UPDATE_SET_CLAUSE);
         if (!result) return error();
+        ChildList result_children(result);
         do {
             AstNode* lhs = nullptr;
             if (take("(")) {
                 lhs = node(NodeType::NODE_TUPLE);
                 if (!lhs) return error();
+                ChildList lhs_children(lhs);
                 do {
                     AstNode* col = assignment_target();
                     if (!col) return error();
-                    lhs->add_child(col);
+                    lhs_children.add(col);
                 } while (take(","));
                 if (!take(")")) return error();
             } else lhs = assignment_target();
@@ -323,7 +333,7 @@ private:
             if (!item) return error();
             item->add_child(lhs);
             item->add_child(rhs);
-            result->add_child(item);
+            result_children.add(item);
         } while (take(","));
         return result;
     }
@@ -345,10 +355,11 @@ private:
                 tok_.skip();
                 AstNode* cols = node(NodeType::NODE_INSERT_COLUMNS);
                 if (!cols) return false;
+                ChildList cols_children(cols);
                 do {
                     AstNode* name = assignment_target();
                     if (!name) return false;
-                    cols->add_child(name);
+                    cols_children.add(name);
                 } while (take(","));
                 if (!take(")")) return false;
                 root->add_child(cols);
@@ -375,17 +386,19 @@ private:
         } else if (take("VALUES")) {
             AstNode* values = node(NodeType::NODE_VALUES_CLAUSE);
             if (!values) return false;
+            ChildList values_children(values);
             do {
                 if (!take("(")) return false;
                 AstNode* row = node(NodeType::NODE_VALUES_ROW);
                 if (!row) return false;
+                ChildList row_children(row);
                 do {
                     AstNode* value = default_expression();
                     if (!value) return false;
-                    row->add_child(value);
+                    row_children.add(value);
                 } while (take(","));
                 if (!take(")")) return false;
-                values->add_child(row);
+                values_children.add(row);
                 if (merge_action) break;
             } while (take(","));
             root->add_child(values);
@@ -420,33 +433,36 @@ private:
             if (!take("(")) return false;
             AstNode* options = node(NodeType::NODE_PG_RETURNING_OPTIONS);
             if (!options) return false;
+            ChildList options_children(options);
             do {
                 const char* kind = take("OLD") ? "OLD AS" : take("NEW") ? "NEW AS" : nullptr;
                 if (!kind || !take("AS")) return false;
                 AstNode* name = identifier();
                 if (!name) return false;
-                options->add_child(clause(kind, name));
+                options_children.add(clause(kind, name));
             } while (take(","));
             if (!take(")")) return false;
             result->add_child(options);
         }
+        ChildList result_children(result);
         do {
+            expr_.allow_star();
             AstNode* value = expr_.parse_complete();
             if (!value) return false;
-            result->add_child(value);
+            result_children.add(value);
             if (take("AS")) {
                 Token alias = tok_.next_token();
                 if (!pg_column_label(alias)) return false;
                 AstNode* name = make_node_from_token(arena_, NodeType::NODE_ALIAS, alias,
                     alias.source.ptr != alias.text.ptr ? FLAG_IDENT_DELIMITED : 0);
                 if (!name) { error(); return false; }
-                result->add_child(name);
-            } else if (tok_.peek().type == TokenType::TK_IDENTIFIER) {
+                result_children.add(name);
+            } else if (tok_.peek().type == TokenType::TK_IDENTIFIER && !pg_requires_as_label(tok_.peek())) {
                 Token alias = tok_.next_token();
                 AstNode* name = make_node_from_token(arena_, NodeType::NODE_ALIAS, alias,
                     alias.source.ptr != alias.text.ptr ? FLAG_IDENT_DELIMITED : 0);
                 if (!name) { error(); return false; }
-                result->add_child(name);
+                result_children.add(name);
             }
         } while (take(","));
         root->add_child(result);
