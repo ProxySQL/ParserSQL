@@ -1256,7 +1256,146 @@ private:
         else if (take("USER", root) && !replace && !temporary && !unlogged && !unique && !materialized && !constraint_trigger) user_mapping(root, true, false);
         else if (take("POLICY", root) && !replace && !temporary && !unlogged && !unique && !materialized && !constraint_trigger) create_policy(root);
         else if (take("STATISTICS", root) && !replace && !temporary && !unlogged && !unique && !materialized && !constraint_trigger) create_statistics(root);
+        else if (take("PUBLICATION", root) && !replace && !temporary && !unlogged && !unique && !materialized && !constraint_trigger) create_publication(root);
+        else if (take("SUBSCRIPTION", root) && !replace && !temporary && !unlogged && !unique && !materialized && !constraint_trigger) create_subscription(root);
         else fail();
+    }
+    // A string constant, U&'...' included.
+    AstNode* sconst() {
+        if (at(TokenType::TK_UNICODE_STRING))
+            return token_node(NodeType::NODE_LITERAL_UNICODE_STRING, tok_.next_token());
+        return string_literal();
+    }
+    // qualified_name: at most catalog.schema.relation.
+    AstNode* relation_name() {
+        AstNode* n = identifier();
+        if (!at(TokenType::TK_DOT)) return n;
+        AstNode* q = node(NodeType::NODE_QUALIFIED_NAME);
+        add(q, n);
+        unsigned parts = 1;
+        while (!failed_ && take(TokenType::TK_DOT)) {
+            if (++parts > 3) { fail(); break; }
+            add(q, identifier(true));
+        }
+        return q;
+    }
+    // relation_expr: name [ * ] | ONLY name | ONLY ( name )
+    void relation_expr(AstNode* item) {
+        const bool only = take("ONLY", item);
+        if (only && take(TokenType::TK_LPAREN)) {
+            auto* relation = node(NodeType::NODE_PG_DDL_LIST);
+            add(relation, relation_name()); require(TokenType::TK_RPAREN);
+            add(item, relation);
+        } else add(item, relation_name());
+        if (!only && at(TokenType::TK_ASTERISK)) syntax(item);
+    }
+    // A published table: relation_expr [ ( column [, ...] ) ] [ WHERE ( expression ) ]
+    void publication_table(AstNode* item) {
+        relation_expr(item);
+        if (at(TokenType::TK_LPAREN)) add(item, names());
+        if (take("WHERE", item)) add(item, expression_group());
+    }
+    // pub_obj_list. An entry without TABLE or TABLES IN SCHEMA continues the
+    // kind of the entry before it; the first entry names its kind. A schema
+    // entry is a bare name or CURRENT_SCHEMA.
+    AstNode* publication_objects() {
+        auto* list = node(NodeType::NODE_PG_DDL_LIST); if (list) list->flags = 1;
+        enum class Kind { None, Table, Schema } kind = Kind::None;
+        do {
+            auto* item = clause();
+            auto look = tok_; look.skip();
+            if (take("TABLE", item)) {
+                kind = Kind::Table; publication_table(item);
+            } else if (is("TABLES") && word(look.peek(), "IN")) {
+                syntax(item); require("IN", item); require("SCHEMA", item);
+                kind = Kind::Schema;
+                if (!take("CURRENT_SCHEMA", item)) add(item, identifier());
+            } else if (kind == Kind::Table && !is("CURRENT_SCHEMA")) {
+                publication_table(item);
+            } else if (kind == Kind::Schema) {
+                if (!take("CURRENT_SCHEMA", item)) add(item, identifier());
+                if (at(TokenType::TK_LPAREN) || at(TokenType::TK_DOT) || at(TokenType::TK_ASTERISK) || is("WHERE")) fail();
+            } else fail();
+            add(list, item);
+        } while (!failed_ && take(TokenType::TK_COMMA));
+        return list;
+    }
+    // pub_all_obj_type_list (PostgreSQL 19; ALL TABLES alone before):
+    //   ALL TABLES [ EXCEPT ( TABLE relation [, [ TABLE ] relation ...] ) ] | ALL SEQUENCES
+    // each at most once.
+    AstNode* publication_all_objects() {
+        auto* list = node(NodeType::NODE_PG_DDL_LIST); if (list) list->flags = 1;
+        bool tables = false, sequences = false;
+        do {
+            auto* item = clause();
+            require("ALL", item);
+            if (take("TABLES", item)) {
+                if (tables) { fail(); break; }
+                tables = true;
+                if (take("EXCEPT", item)) {
+                    require(TokenType::TK_LPAREN);
+                    auto* excluded = node(NodeType::NODE_PG_DDL_LIST);
+                    bool first = true;
+                    do {
+                        auto* relation = clause();
+                        if (first) require("TABLE", relation); else take("TABLE", relation);
+                        first = false;
+                        relation_expr(relation);
+                        add(excluded, relation);
+                    } while (!failed_ && take(TokenType::TK_COMMA));
+                    require(TokenType::TK_RPAREN); add(item, excluded);
+                }
+            } else {
+                require("SEQUENCES", item);
+                if (sequences) { fail(); break; }
+                sequences = true;
+            }
+            add(list, item);
+        } while (!failed_ && take(TokenType::TK_COMMA));
+        return list;
+    }
+    void create_publication(AstNode* root) {
+        add(root, identifier());
+        if (take("FOR", root)) add(root, is("ALL") ? publication_all_objects() : publication_objects());
+        if (take("WITH", root)) add(root, definition());
+    }
+    void alter_publication(AstNode* root) {
+        add(root, identifier());
+        if (object_identity(root, false, true)) return;
+        if (take("SET", root)) {
+            add(root, at(TokenType::TK_LPAREN) ? definition()
+                : is("ALL") ? publication_all_objects() : publication_objects());
+        } else {
+            if (!take("ADD", root)) require("DROP", root);
+            add(root, publication_objects());
+        }
+    }
+    void create_subscription(AstNode* root) {
+        add(root, identifier());
+        // SERVER names a foreign server with the connection (PostgreSQL 19).
+        if (take("CONNECTION", root)) add(root, sconst());
+        else { require("SERVER", root); add(root, identifier()); }
+        require("PUBLICATION", root); add(root, names(false));
+        if (take("WITH", root)) add(root, definition());
+    }
+    void alter_subscription(AstNode* root) {
+        add(root, identifier());
+        if (object_identity(root, false, true)) return;
+        if (take("CONNECTION", root)) add(root, sconst());
+        else if (take("SERVER", root)) add(root, identifier());
+        else if (take("ENABLE", root) || take("DISABLE", root)) {}
+        else if (take("SKIP", root)) add(root, definition());
+        else if (take("REFRESH", root)) {
+            if (take("SEQUENCES", root)) return;
+            require("PUBLICATION", root);
+            if (take("WITH", root)) add(root, definition());
+        } else {
+            const bool set = take("SET", root);
+            if (set && at(TokenType::TK_LPAREN)) { add(root, definition()); return; }
+            if (!set && !take("ADD", root)) require("DROP", root);
+            require("PUBLICATION", root); add(root, names(false));
+            if (take("WITH", root)) add(root, definition());
+        }
     }
     // ALTER SYSTEM { SET name { TO | = } { value [, ...] | DEFAULT | NULL } | RESET { name | ALL } }
     void alter_system(AstNode* root) {
@@ -1686,6 +1825,8 @@ private:
         else if (take("SEQUENCE", root)) alter_sequence(root);
         else if (take("DATABASE", root)) alter_database(root);
         else if (take("SCHEMA", root)) alter_identity_object(root, false, false, true, false);
+        else if (take("PUBLICATION", root)) alter_publication(root);
+        else if (take("SUBSCRIPTION", root)) alter_subscription(root);
         else if (take("SYSTEM", root)) alter_system(root);
         else if (take("VIEW", root)) alter_table_like(root, false);
         else if (take("MATERIALIZED", root)) { require("VIEW", root); alter_table_like(root, false); }
@@ -1872,12 +2013,13 @@ private:
         if (take("AGGREGATE", root)) { drop_definition(root, true); return; }
         if (take("OPERATOR", root)) { drop_definition(root, false); return; }
         bool routine = false, trigger = false, index = false;
-        bool database = false, roles = false, schema = false, type_name = false;
+        bool database = false, roles = false, schema = false, type_name = false, subscription = false;
         if (take("MATERIALIZED", root)) require("VIEW", root);
         else if (take("FUNCTION", root) || take("PROCEDURE", root) || take("ROUTINE", root)) routine = true;
         else if (take("TRIGGER", root) || take("RULE", root) || take("POLICY", root)) trigger = true;
         else if (take("INDEX", root)) index = true;
         else if (take("DATABASE", root)) database = true;
+        else if (take("SUBSCRIPTION", root)) schema = subscription = true;
         else if (take("SCHEMA", root)) schema = true;
         else if (take("ROLE", root) || take("USER", root)) roles = true;
         else if (take("TYPE", root) || take("DOMAIN", root)) type_name = true;
@@ -1899,7 +2041,7 @@ private:
             auto* item = clause(); add(item, type_name ? type() : database || roles || schema || trigger ? identifier() : name(true));
             if (routine && at(TokenType::TK_LPAREN)) add(item, arguments(false));
             add(list, item);
-        } while (!failed_ && !trigger && !database && take(TokenType::TK_COMMA));
+        } while (!failed_ && !trigger && !database && !subscription && take(TokenType::TK_COMMA));
         add(root, list);
         if (trigger) { require("ON", root); add(root, name(true)); }
         if (!database && !roles) behavior(root);
