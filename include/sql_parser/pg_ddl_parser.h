@@ -556,17 +556,20 @@ private:
         else if (numeric_start()) numeric(parent);
         else if (!take("TRUE", parent) && !take("FALSE", parent) && !take("ON", parent)) add(parent, nonreserved_name());
     }
-    void routine_setting(AstNode* parent, bool reset) {
+    // generic_only: the generic_set / generic_reset forms alone (ALTER SYSTEM),
+    // without the special SET syntaxes and FROM CURRENT.
+    void routine_setting(AstNode* parent, bool reset, bool generic_only = false) {
         auto look = tok_; look.skip(); const Token next = look.peek();
         if (reset) {
             if (take("ALL", parent)) return;
+            if (generic_only) { add(parent, variable_name()); return; }
             if (is("TIME") && word(next, "ZONE")) { syntax(parent); require("ZONE", parent); return; }
             if (is("SESSION") && word(next, "AUTHORIZATION")) { syntax(parent); require("AUTHORIZATION", parent); return; }
             if (is("TRANSACTION") && word(next, "ISOLATION")) { syntax(parent); require("ISOLATION", parent); require("LEVEL", parent); return; }
             add(parent, variable_name()); return;
         }
         // Generic GUC names may also be the first word of a special SET form.
-        bool generic = next.type == TokenType::TK_DOT || next.type == TokenType::TK_EQUAL ||
+        bool generic = generic_only || next.type == TokenType::TK_DOT || next.type == TokenType::TK_EQUAL ||
             word(next, "TO") || word(next, "FROM");
         if (!generic) {
         if (take("TIME", parent)) {
@@ -615,11 +618,12 @@ private:
         }
         }
         add(parent, variable_name());
-        if (take("FROM", parent)) { require("CURRENT", parent); return; }
+        if (!generic_only && take("FROM", parent)) { require("CURRENT", parent); return; }
         if (!take("TO", parent)) {
             require(TokenType::TK_EQUAL); add(parent, node(NodeType::NODE_PG_DDL_SYNTAX, "="));
         }
-        if (take("DEFAULT", parent)) return;
+        // NULL is the whole value, not a list element (PostgreSQL 19).
+        if (take("DEFAULT", parent) || take("NULL", parent)) return;
         auto* values = node(NodeType::NODE_PG_DDL_LIST); if (values) values->flags = 1;
         do { auto* value = clause(); variable_value(value); add(values, value); }
         while (!failed_ && take(TokenType::TK_COMMA));
@@ -1132,15 +1136,13 @@ private:
         }
         if (!object_identity(root, schema, owner)) fail();
     }
+    // HANDLER, VALIDATOR and, since PostgreSQL 19, CONNECTION: a function name or NO.
     void fdw_function_options(AstNode* root) {
-        while (!failed_ && (is("HANDLER") || is("VALIDATOR") || is("NO"))) {
+        while (!failed_ && (is("HANDLER") || is("VALIDATOR") || is("CONNECTION") || is("NO"))) {
             auto* c = clause();
-            if (take("NO", c)) {
-                if (!take("HANDLER", c)) require("VALIDATOR", c);
-            } else {
-                if (!take("HANDLER", c)) require("VALIDATOR", c);
-                add(c, name());
-            }
+            const bool no = take("NO", c);
+            if (!take("HANDLER", c) && !take("VALIDATOR", c)) require("CONNECTION", c);
+            if (!no) add(c, name());
             add(root, c);
         }
     }
@@ -1255,6 +1257,31 @@ private:
         else if (take("POLICY", root) && !replace && !temporary && !unlogged && !unique && !materialized && !constraint_trigger) create_policy(root);
         else if (take("STATISTICS", root) && !replace && !temporary && !unlogged && !unique && !materialized && !constraint_trigger) create_statistics(root);
         else fail();
+    }
+    // ALTER SYSTEM { SET name { TO | = } { value [, ...] | DEFAULT | NULL } | RESET { name | ALL } }
+    void alter_system(AstNode* root) {
+        auto* c = clause();
+        const bool reset = take("RESET", c);
+        if (!reset) require("SET", c);
+        routine_setting(c, reset, true);
+        add(root, c);
+    }
+    // ALTER DATABASE name { RENAME TO | OWNER TO | SET TABLESPACE | SET ... | RESET ... }
+    void alter_database(AstNode* root) {
+        add(root, identifier());
+        if (is("SET")) {
+            auto look = tok_; look.skip();
+            if (word(look.peek(), "TABLESPACE")) {
+                look.skip();
+                const Token after = look.peek();
+                if (after.type != TokenType::TK_DOT && after.type != TokenType::TK_EQUAL &&
+                    !word(after, "TO") && !word(after, "FROM")) {
+                    syntax(root); syntax(root); add(root, identifier()); return;
+                }
+            }
+        }
+        if (is("SET") || is("RESET")) { add(root, parse_setting_clause()); return; }
+        if (!object_identity(root, false, true)) fail();
     }
     void policy_roles(AstNode* root) {
         auto* roles = node(NodeType::NODE_PG_DDL_LIST);
@@ -1567,17 +1594,9 @@ private:
             } else if (take("COST", c) || take("ROWS", c)) {
                 if (at(TokenType::TK_INTEGER) || at(TokenType::TK_FLOAT)) syntax(c); else fail();
             } else if (take("SUPPORT", c)) add(c, name());
-            else if (take("SET", c)) {
-                add(c, name());
-                if (take("FROM", c)) require("CURRENT", c);
-                else {
-                    if (!take("TO", c)) { require(TokenType::TK_EQUAL); add(c, node(NodeType::NODE_PG_DDL_SYNTAX, "=")); }
-                    auto* values = node(NodeType::NODE_PG_DDL_LIST); if (values) values->flags = 1;
-                    do { auto* value = clause(); option_value(value); add(values, value); }
-                    while (!failed_ && take(TokenType::TK_COMMA));
-                    add(c, values);
-                }
-            } else break;
+            else if (take("SET", c)) routine_setting(c, false);
+            else if (take("RESET", c)) routine_setting(c, true);
+            else break;
             add(root, c); had_option = true;
         }
         if (!had_option) fail();
@@ -1665,7 +1684,9 @@ private:
         else if (take("DOMAIN", root)) alter_domain(root);
         else if (take("TYPE", root)) alter_type(root);
         else if (take("SEQUENCE", root)) alter_sequence(root);
-        else if (take("SCHEMA", root) || take("DATABASE", root)) alter_identity_object(root, false, false, true, false);
+        else if (take("DATABASE", root)) alter_database(root);
+        else if (take("SCHEMA", root)) alter_identity_object(root, false, false, true, false);
+        else if (take("SYSTEM", root)) alter_system(root);
         else if (take("VIEW", root)) alter_table_like(root, false);
         else if (take("MATERIALIZED", root)) { require("VIEW", root); alter_table_like(root, false); }
         else if (take("INDEX", root)) alter_table_like(root, false, true);

@@ -144,11 +144,13 @@ public:
         } else {
             bool legacy = false;
             for (;;) {
-                if (word(tok_.peek(), "CSV") || word(tok_.peek(), "BINARY")) {
-                    const bool csv = word(tok_.peek(), "CSV");
+                if (word(tok_.peek(), "CSV") || word(tok_.peek(), "BINARY") || word(tok_.peek(), "JSON")) {
+                    // JSON since PostgreSQL 19.
+                    const char* format_name = word(tok_.peek(), "CSV") ? "csv"
+                        : word(tok_.peek(), "JSON") ? "json" : "binary";
                     tok_.skip();
                     AstNode* format = node(NodeType::NODE_COPY_OPTION, "FORMAT");
-                    append(format, node(NodeType::NODE_IDENTIFIER, csv ? "csv" : "binary"));
+                    append(format, node(NodeType::NODE_IDENTIFIER, format_name));
                     append(root, format);
                 } else if (take("HEADER")) {
                     append(root, node(NodeType::NODE_COPY_OPTION, "HEADER"));
@@ -252,8 +254,9 @@ private:
     }
     AstNode* copy_option() {
         Token key = tok_.peek();
+        // FORCE_ARRAY since PostgreSQL 19.
         static const char* names[] = {"FORMAT", "FREEZE", "DELIMITER", "NULL", "DEFAULT",
-            "HEADER", "QUOTE", "ESCAPE", "FORCE_QUOTE", "FORCE_NOT_NULL", "FORCE_NULL",
+            "HEADER", "QUOTE", "ESCAPE", "FORCE_ARRAY", "FORCE_QUOTE", "FORCE_NOT_NULL", "FORCE_NULL",
             "ENCODING", "ON_ERROR", "REJECT_LIMIT", "LOG_VERBOSITY"};
         const char* matched = nullptr;
         for (const char* candidate : names) if (word(key, candidate)) { matched = candidate; break; }
@@ -266,7 +269,7 @@ private:
             } else append(option, identifier_list(NodeType::NODE_TUPLE));
         } else {
             Token value = tok_.peek();
-            bool optional = word(key, "HEADER") || word(key, "FREEZE");
+            bool optional = word(key, "HEADER") || word(key, "FREEZE") || word(key, "FORCE_ARRAY");
             if (optional && (value.type == TokenType::TK_COMMA || value.type == TokenType::TK_RPAREN)) return option;
             if (value.type == TokenType::TK_STRING || word(value, "E")) {
                 append(option, string_value());

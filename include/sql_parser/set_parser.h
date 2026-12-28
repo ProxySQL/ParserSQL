@@ -883,6 +883,21 @@ private:
             return nullptr;
         }
 
+        if constexpr (D == Dialect::PostgreSQL) {
+            // SET name { TO | = } NULL (PostgreSQL 19): NULL is the whole
+            // value, never an element of a value list.
+            if (tok_.peek().type == TokenType::TK_NULL) {
+                const Token null_token = tok_.next_token();
+                AstNode* null_value = make_node_from_token(arena_, NodeType::NODE_LITERAL_NULL, null_token);
+                if (!null_value || tok_.peek().type == TokenType::TK_COMMA) {
+                    tok_.flag_error_at(tok_.peek().source);
+                    return nullptr;
+                }
+                assignment->add_child(null_value);
+                return assignment;
+            }
+        }
+
         // Parse RHS expression. If the parser couldn't produce one --
         // typically because the input is truncated (`SET x =`), starts
         // with a separator (`SET x = ,foo`, `SET x = ;`), or otherwise
