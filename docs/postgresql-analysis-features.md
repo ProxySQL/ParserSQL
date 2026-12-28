@@ -303,8 +303,8 @@ string children. Parsing does not execute any command or open any file.
 
 Supported COPY forms include table/column lists, query `TO`, `FROM ... WHERE`,
 and modern parenthesized options: FORMAT, FREEZE, DELIMITER, NULL, DEFAULT,
-HEADER, QUOTE, ESCAPE, FORCE_QUOTE, FORCE_NOT_NULL, FORCE_NULL, ENCODING,
-ON_ERROR, REJECT_LIMIT and LOG_VERBOSITY. Query operands use the supported
+HEADER, QUOTE, ESCAPE, FORCE_ARRAY, FORCE_QUOTE, FORCE_NOT_NULL, FORCE_NULL,
+ENCODING, ON_ERROR, REJECT_LIMIT and LOG_VERBOSITY. Query operands use the supported
 SELECT/TABLE/VALUES grammar. Legacy COPY option syntax and DML query operands
 are not implemented. Unsupported tails must not be treated as complete input.
 Option compatibility, privileges and data conversion remain server concerns.
@@ -316,6 +316,43 @@ handle the new statement types explicitly.
 See [PostgreSQL COPY syntax](https://www.postgresql.org/docs/18/sql-copy.html)
 and [BEGIN syntax](https://www.postgresql.org/docs/18/sql-begin.html) for the server
 grammar and semantics.
+
+## PostgreSQL 19 grammar
+
+The dialect follows the PostgreSQL 19.0 grammar. The full list, with what is
+not covered, is in [compatibility/postgresql-19.md](compatibility/postgresql-19.md);
+the nodes and statement types it adds are:
+
+- `StmtType::REPACK` and `StmtType::WAIT` (`WAIT FOR LSN`), appended. Both
+  statements are `NODE_PG_COMMAND_STMT` trees like `CLUSTER` and `REINDEX`;
+  `CHECKPOINT` takes the same option list.
+- `NODE_PG_NULL_TREATMENT` (value `IGNORE NULLS` or `RESPECT NULLS`) around a
+  function call, inside `NODE_WINDOW_FUNCTION` when `OVER` follows.
+- `NODE_CONFLICT_ACTION` with value `SELECT` for `ON CONFLICT ... DO SELECT`,
+  with an optional `NODE_PG_ROW_LOCK` and `NODE_WHERE_CLAUSE`.
+- `NODE_LITERAL_NULL` as the single value of `SET name TO NULL`.
+- `CREATE`/`ALTER PUBLICATION`, `CREATE`/`ALTER`/`DROP SUBSCRIPTION`,
+  `ALTER SYSTEM` and `ALTER DATABASE ... SET` as `NODE_PG_DDL_STMT` trees.
+
+Three older constructs have their own nodes since the same change, so that a
+consumer never reads them as the plain form:
+
+- `NODE_PG_BETWEEN` (value `SYMMETRIC` or `ASYMMETRIC`; operand, low, high)
+  for `BETWEEN SYMMETRIC` and `BETWEEN ASYMMETRIC`; plain `BETWEEN` keeps
+  `NODE_BETWEEN`.
+- `NODE_PG_IS_PREDICATE` (value such as `IS NOT UNKNOWN`, `IS DOCUMENT`,
+  `IS NFC NORMALIZED`; one operand) for `IS [NOT] UNKNOWN`, `IS [NOT]
+  DOCUMENT` and `IS [NOT] [form] NORMALIZED`.
+- `SET [LOCAL | SESSION] TIME ZONE value` and `SET [LOCAL | SESSION] XML
+  OPTION value` are `NODE_VAR_ASSIGNMENT` nodes to `timezone` and `xmloption`
+  with `FLAG_SET_PG_TIME_ZONE` or `FLAG_SET_PG_XML_OPTION`; the emitter prints
+  them as written. (`SET TIME ZONE` was emitted as `SET timezone = value`
+  before, which is not valid for `LOCAL` or an interval value; the AST digest
+  of such a statement changed accordingly, to `SET TIME ZONE ?`.)
+
+`IGNORE` and `RESPECT` are keywords that need `AS` as a column label since 19:
+`SELECT a ignore FROM t` is rejected. The plan builder and the parameterizer
+refuse the new nodes.
 
 ## AST APIs and parameterization
 
