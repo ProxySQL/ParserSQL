@@ -302,14 +302,14 @@ private:
         return n;
     }
 
-    // Helper: check if SELECT has DISTINCT option
+    // Helper: check if SELECT has DISTINCT option (MySQL also spells it DISTINCTROW)
     static bool has_distinct(const sql_parser::AstNode* select_ast) {
         const sql_parser::AstNode* opts = find_child(select_ast, sql_parser::NodeType::NODE_SELECT_OPTIONS);
         if (!opts) return false;
         for (const sql_parser::AstNode* c = opts->first_child; c; c = c->next_sibling) {
             if (c->type == sql_parser::NodeType::NODE_IDENTIFIER) {
                 sql_parser::StringRef val = c->value();
-                if (val.equals_ci("DISTINCT", 8)) return true;
+                if (val.equals_ci("DISTINCT", 8) || val.equals_ci("DISTINCTROW", 11)) return true;
             }
         }
         return false;

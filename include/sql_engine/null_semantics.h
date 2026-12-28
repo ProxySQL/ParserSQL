@@ -16,6 +16,18 @@ inline bool propagate_null(const Value& left, const Value& right, Value& result)
     return false;
 }
 
+// Whether a non-NULL operand of AND/OR counts as false. A number is false
+// when it is zero (MySQL: SELECT 0 AND 1 is 0); every other value is true.
+inline bool is_false(const Value& v) {
+    switch (v.tag) {
+        case Value::TAG_BOOL:   return !v.bool_val;
+        case Value::TAG_INT64:  return v.int_val == 0;
+        case Value::TAG_UINT64: return v.uint_val == 0;
+        case Value::TAG_DOUBLE: return v.double_val == 0.0;
+        default:                return false;
+    }
+}
+
 // Three-valued AND:
 //   FALSE AND anything = FALSE
 //   anything AND FALSE = FALSE
@@ -25,14 +37,14 @@ inline bool propagate_null(const Value& left, const Value& right, Value& result)
 //   NULL AND NULL      = NULL
 inline Value eval_and(const Value& left, const Value& right) {
     // If either side is known FALSE, result is FALSE
-    if (!left.is_null() && left.tag == Value::TAG_BOOL && !left.bool_val)
+    if (!left.is_null() && is_false(left))
         return value_bool(false);
-    if (!right.is_null() && right.tag == Value::TAG_BOOL && !right.bool_val)
+    if (!right.is_null() && is_false(right))
         return value_bool(false);
     // If either side is NULL, result is NULL
     if (left.is_null() || right.is_null())
         return value_null();
-    // Both are non-null booleans and neither is false, so both are true
+    // Neither is NULL and neither is false, so both are true
     return value_bool(true);
 }
 
@@ -45,14 +57,14 @@ inline Value eval_and(const Value& left, const Value& right) {
 //   NULL OR NULL     = NULL
 inline Value eval_or(const Value& left, const Value& right) {
     // If either side is known TRUE, result is TRUE
-    if (!left.is_null() && left.tag == Value::TAG_BOOL && left.bool_val)
+    if (!left.is_null() && !is_false(left))
         return value_bool(true);
-    if (!right.is_null() && right.tag == Value::TAG_BOOL && right.bool_val)
+    if (!right.is_null() && !is_false(right))
         return value_bool(true);
     // If either side is NULL, result is NULL
     if (left.is_null() || right.is_null())
         return value_null();
-    // Both are non-null booleans and neither is true, so both are false
+    // Neither is NULL and neither is true, so both are false
     return value_bool(false);
 }
 
