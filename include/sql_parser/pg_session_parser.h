@@ -16,7 +16,7 @@ public:
     static bool handles(const Token& first) {
         static constexpr std::string_view words[] = {"DECLARE", "FETCH", "MOVE", "CLOSE", "PREPARE", "EXECUTE",
                 "DEALLOCATE", "LISTEN", "NOTIFY", "UNLISTEN", "DISCARD", "CHECKPOINT",
-                "REINDEX", "CLUSTER", "REFRESH", "LOCK"};
+                "REINDEX", "CLUSTER", "REFRESH", "LOCK", "REPACK", "WAIT"};
         for (std::string_view keyword : words)
             if (word(first, keyword)) return true;
         return false;
@@ -63,8 +63,15 @@ public:
             result.stmt_type = StmtType::REFRESH_MATERIALIZED_VIEW; refresh(root);
         } else if (word(first, "LOCK")) {
             result.stmt_type = StmtType::LOCK; lock(root);
-        } else if (word(first, "CHECKPOINT")) result.stmt_type = StmtType::CHECKPOINT;
-        else fail();
+        } else if (word(first, "REPACK")) {
+            result.stmt_type = StmtType::REPACK; repack(root);
+        } else if (word(first, "WAIT")) {
+            result.stmt_type = StmtType::WAIT; wait_for_lsn(root);
+        } else if (word(first, "CHECKPOINT")) {
+            // CHECKPOINT [ ( option [, ...] ) ], the option list since PostgreSQL 19.
+            result.stmt_type = StmtType::CHECKPOINT;
+            if (at(TokenType::TK_LPAREN)) utility_options(root);
+        } else fail();
         if (!at(TokenType::TK_EOF) && !at(TokenType::TK_SEMICOLON)) fail();
         result.ast = root;
         result.status = failed_ || tok_.has_error() ? ParseResult::ERROR : ParseResult::OK;
@@ -187,7 +194,7 @@ private:
         add(option, token_node(floating ? NodeType::NODE_LITERAL_FLOAT : NodeType::NODE_LITERAL_INT, value));
     }
     bool option_string_start() {
-        if (at(TokenType::TK_STRING)) return true;
+        if (at(TokenType::TK_STRING) || at(TokenType::TK_UNICODE_STRING)) return true;
         if (!is("E")) return false;
         auto look = tok_;
         Token prefix = look.next_token();
@@ -228,6 +235,31 @@ private:
             take("CONCURRENTLY", root);
             if (!terminal()) add(root, identifier());
         } else fail();
+    }
+    // REPACK [ ( option [, ...] ) ] [ table [ ( column [, ...] ) ] ] [ USING INDEX [ index ] ]
+    // (PostgreSQL 19). An index name needs the table; USING INDEX alone does not.
+    void repack(AstNode* root) {
+        if (at(TokenType::TK_LPAREN)) utility_options(root);
+        bool relation = false;
+        if (!terminal() && !is("USING")) {
+            relation = true;
+            add(root, qualified_name());
+            if (take(TokenType::TK_LPAREN)) {
+                AstNode* columns = node(NodeType::NODE_PG_DDL_LIST);
+                do { add(columns, identifier()); } while (!failed_ && take(TokenType::TK_COMMA));
+                require(TokenType::TK_RPAREN); add(root, columns);
+            }
+        }
+        if (take("USING", root)) {
+            require("INDEX", root);
+            if (relation && !terminal()) add(root, identifier());
+        }
+    }
+    // WAIT FOR LSN 'lsn' [ WITH ( option [, ...] ) ] (PostgreSQL 19).
+    void wait_for_lsn(AstNode* root) {
+        require("FOR", root); require("LSN", root);
+        add(root, string_literal());
+        if (take("WITH", root)) utility_options(root);
     }
     void cluster(AstNode* root) {
         const bool options = at(TokenType::TK_LPAREN);
@@ -350,6 +382,8 @@ private:
             tok_.skip(); literal.source = {prefix.source.ptr, prefix.source.len + literal.source.len};
             return token_node(NodeType::NODE_LITERAL_STRING, literal);
         }
+        if (at(TokenType::TK_UNICODE_STRING))
+            return token_node(NodeType::NODE_LITERAL_UNICODE_STRING, tok_.next_token());
         if (!at(TokenType::TK_STRING)) { fail(); return nullptr; }
         return token_node(NodeType::NODE_LITERAL_STRING, tok_.next_token());
     }

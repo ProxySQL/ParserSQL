@@ -485,6 +485,8 @@ void test_stmt_type_names() {
         {StmtType::REINDEX, "REINDEX"},
         {StmtType::CLUSTER, "CLUSTER"},
         {StmtType::REFRESH_MATERIALIZED_VIEW, "REFRESH_MATERIALIZED_VIEW"},
+        {StmtType::REPACK, "REPACK"},
+        {StmtType::WAIT, "WAIT"},
 
         {StmtType::VACUUM, "VACUUM"},
         {StmtType::ANALYZE, "ANALYZE"},

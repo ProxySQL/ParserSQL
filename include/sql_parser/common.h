@@ -158,6 +158,8 @@ enum class StmtType : uint8_t {
     REINDEX,
     CLUSTER,
     REFRESH_MATERIALIZED_VIEW,
+    REPACK,                     // PostgreSQL 19
+    WAIT,                       // PostgreSQL 19 WAIT FOR LSN
 };
 
 // -- AST node types --
