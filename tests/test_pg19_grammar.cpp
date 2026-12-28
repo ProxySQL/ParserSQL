@@ -1097,6 +1097,65 @@ TEST(Pg19Grammar, PredicatesThatEndInAnOperandDoNotChain) {
                "SELECT (x IS DISTINCT FROM y) IS NULL FROM t", "SELECT (1 BETWEEN 1 AND 2) IN (true)"});
 }
 
+// NOT over BETWEEN, IN or LIKE is printed in the infix form, `c NOT BETWEEN d
+// AND e`, where the predicate is a whole operand: at the top of an expression
+// and after AND, OR, a comparison or IS [NOT] DISTINCT FROM. As the operand of
+// anything tighter (arithmetic, LIKE, a bound of BETWEEN, a sign) it keeps
+// the prefix form: the infix one is a syntax error there
+// (`a BETWEEN b AND c NOT BETWEEN d AND e`) or another expression
+// (`a + c NOT BETWEEN d AND e` is `(a + c) NOT BETWEEN d AND e`).
+TEST(Pg19Grammar, NotOverAPredicateKeepsThePrefixFormAsAnOperand) {
+    expect_pg({"SELECT a BETWEEN b AND c NOT BETWEEN d AND e FROM t",
+               "SELECT a BETWEEN SYMMETRIC b AND c NOT BETWEEN SYMMETRIC d AND e FROM t",
+               "SELECT a LIKE c NOT BETWEEN d AND e FROM t", "SELECT a BETWEEN NOT b IN (1) AND c FROM t"},
+              {"SELECT a + c NOT BETWEEN d AND e FROM t", "SELECT a = c NOT BETWEEN d AND e FROM t",
+               "SELECT a AND c NOT BETWEEN d AND e FROM t", "SELECT a OR c NOT LIKE 'x' FROM t", "SELECT a < c NOT IN (1) FROM t",
+               "SELECT a <> c NOT BETWEEN SYMMETRIC d AND e FROM t", "SELECT a IS DISTINCT FROM c NOT IN (1) FROM t",
+               "SELECT a IS NOT DISTINCT FROM c NOT BETWEEN d AND e FROM t", "SELECT c NOT BETWEEN d AND e FROM t",
+               "SELECT NOT c NOT BETWEEN d AND e FROM t", "SELECT f(c NOT BETWEEN d AND e) FROM t",
+               "SELECT a + (c NOT BETWEEN d AND e) FROM t"});
+    // Printed as written.
+    for (const char* sql : {"SELECT a BETWEEN SYMMETRIC b AND NOT c BETWEEN SYMMETRIC d AND e FROM t",
+                            "SELECT a BETWEEN b AND NOT c BETWEEN d AND e FROM t",
+                            "SELECT a NOT BETWEEN b AND NOT c NOT BETWEEN d AND e FROM t",
+                            "SELECT a BETWEEN b AND NOT c IN (1) FROM t", "SELECT a BETWEEN b AND NOT c LIKE 'x' FROM t",
+                            "SELECT a + NOT c BETWEEN d AND e FROM t", "SELECT a * NOT c BETWEEN SYMMETRIC d AND e + 1 FROM t",
+                            "SELECT a + NOT c IN (1, 2) FROM t", "SELECT a + NOT c LIKE 'x' FROM t",
+                            "SELECT a + NOT c ILIKE 'x' FROM t", "SELECT a + NOT c SIMILAR TO 'x' FROM t",
+                            "SELECT a || NOT c LIKE 'x' FROM t", "SELECT a @> NOT c IN (1) FROM t",
+                            "SELECT a OPERATOR(pg_catalog.=) NOT c IN (1) FROM t", "SELECT a LIKE NOT c IN (1) FROM t",
+                            "SELECT a LIKE NOT c BETWEEN d AND e FROM t", "SELECT a NOT LIKE NOT c BETWEEN d AND e FROM t",
+                            "SELECT a NOT ILIKE NOT c IN (1) FROM t", "SELECT a SIMILAR TO NOT c IN (1) FROM t",
+                            "SELECT a ILIKE b ESCAPE NOT c IN (1) FROM t", "SELECT a AT TIME ZONE NOT c IN (1) FROM t",
+                            "SELECT - NOT c BETWEEN d AND e FROM t", "SELECT NOT a + NOT c BETWEEN d AND e FROM t",
+                            "SELECT a + NOT c IS NULL FROM t", "SELECT a + NOT c FROM t",
+                            "SELECT a + c NOT BETWEEN d AND e FROM t"}) {
+        round_trip(sql, StmtType::SELECT);
+        EXPECT_EQ(emit(sql), sql);
+    }
+    EXPECT_NE(digests("SELECT a + NOT c BETWEEN d AND e FROM t").ast, digests("SELECT a + c NOT BETWEEN d AND e FROM t").ast);
+    // Where the predicate is a whole operand, the infix form.
+    const char* const infix[][2] = {
+        {"SELECT NOT c BETWEEN d AND e FROM t", "SELECT c NOT BETWEEN d AND e FROM t"},
+        {"SELECT NOT NOT c BETWEEN d AND e FROM t", "SELECT NOT c NOT BETWEEN d AND e FROM t"},
+        {"SELECT a AND NOT c BETWEEN d AND e FROM t", "SELECT a AND c NOT BETWEEN d AND e FROM t"},
+        {"SELECT a OR NOT c LIKE 'x' FROM t", "SELECT a OR c NOT LIKE 'x' FROM t"},
+        {"SELECT a = NOT c BETWEEN d AND e FROM t", "SELECT a = c NOT BETWEEN d AND e FROM t"},
+        {"SELECT a < NOT c IN (1) FROM t", "SELECT a < c NOT IN (1) FROM t"},
+        {"SELECT a <> NOT c BETWEEN SYMMETRIC d AND e FROM t", "SELECT a <> c NOT BETWEEN SYMMETRIC d AND e FROM t"},
+        {"SELECT a IS DISTINCT FROM NOT c IN (1) FROM t", "SELECT a IS DISTINCT FROM c NOT IN (1) FROM t"},
+        {"SELECT a IS NOT DISTINCT FROM NOT c BETWEEN d AND e FROM t", "SELECT a IS NOT DISTINCT FROM c NOT BETWEEN d AND e FROM t"},
+        {"SELECT f(NOT c BETWEEN d AND e) FROM t", "SELECT f(c NOT BETWEEN d AND e) FROM t"},
+        {"SELECT a + (NOT c BETWEEN d AND e) FROM t", "SELECT a + (c NOT BETWEEN d AND e) FROM t"},
+    };
+    for (const auto& pair : infix) {
+        round_trip(pair[0], StmtType::SELECT);
+        EXPECT_EQ(emit(pair[0]), pair[1]);
+        EXPECT_EQ(emit(pair[1]), pair[1]);
+        EXPECT_EQ(digests(pair[0]).ast, digests(pair[1]).ast);
+    }
+}
+
 // WHERE CURRENT OF belongs to UPDATE and DELETE; the WHERE clauses of ON
 // CONFLICT take a condition. A column named current is a condition anywhere.
 TEST(Pg19Grammar, WhereCurrentOf) {
@@ -1283,5 +1342,41 @@ TEST(Pg19Grammar, MySQLDialectIsUnchanged) {
         Parser<Dialect::MySQL> parser;
         const ParseResult r = parser.parse(sql, std::strlen(sql));
         EXPECT_FALSE(r.ok() && r.full_input && r.stmt_type != StmtType::UNKNOWN) << sql;
+    }
+}
+
+// The emitter is shared with MySQL, whose parser here reads a comparison
+// before BETWEEN: there the prefix form is kept after a comparison too, and
+// the infix form only at the top of an expression and after AND, OR and XOR.
+TEST(Pg19Grammar, MySQLNotOverAPredicateKeepsThePrefixFormAsAnOperand) {
+    const auto my_emit = [](const std::string& sql) -> std::string {
+        Parser<Dialect::MySQL> parser;
+        const ParseResult r = parser.parse(sql.data(), sql.size());
+        if (!r.ok() || !r.full_input || !r.ast) return "<rejected>";
+        Emitter<Dialect::MySQL> emitter(parser.arena());
+        emitter.emit(r.ast);
+        const StringRef text = emitter.result();
+        return std::string(text.ptr, text.len);
+    };
+    for (const char* sql : {"SELECT a + NOT c BETWEEN d AND e FROM t", "SELECT a BETWEEN b AND NOT c BETWEEN d AND e FROM t",
+                            "SELECT a LIKE NOT b IN (1) FROM t", "SELECT a LIKE b ESCAPE NOT c IN (1) FROM t",
+                            "SELECT a = NOT c BETWEEN d AND e FROM t", "SELECT a <=> NOT c IN (1) FROM t",
+                            "SELECT a + NOT c LIKE 'x' FROM t", "SELECT a + NOT c REGEXP 'x' FROM t",
+                            "SELECT a DIV NOT c IN (1) FROM t", "SELECT a REGEXP NOT c IN (1) FROM t",
+                            "SELECT a + c NOT BETWEEN d AND e FROM t", "SELECT a = c NOT BETWEEN d AND e FROM t",
+                            "SELECT c NOT BETWEEN d AND e FROM t", "SELECT a AND c NOT IN (1) FROM t"}) {
+        EXPECT_EQ(my_emit(sql), sql);
+    }
+    const char* const infix[][2] = {
+        {"SELECT NOT c BETWEEN d AND e FROM t", "SELECT c NOT BETWEEN d AND e FROM t"},
+        {"SELECT a AND NOT c BETWEEN d AND e FROM t", "SELECT a AND c NOT BETWEEN d AND e FROM t"},
+        {"SELECT a OR NOT c LIKE 'x' FROM t", "SELECT a OR c NOT LIKE 'x' FROM t"},
+        {"SELECT a XOR NOT c IN (1) FROM t", "SELECT a XOR c NOT IN (1) FROM t"},
+        {"SELECT a FROM t WHERE NOT c REGEXP 'x'", "SELECT a FROM t WHERE c NOT REGEXP 'x'"},
+        {"SELECT IF(NOT c IN (1), 1, 2) FROM t", "SELECT IF(c NOT IN (1), 1, 2) FROM t"},
+    };
+    for (const auto& pair : infix) {
+        EXPECT_EQ(my_emit(pair[0]), pair[1]);
+        EXPECT_EQ(my_emit(pair[1]), pair[1]);
     }
 }

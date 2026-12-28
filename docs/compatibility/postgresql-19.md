@@ -187,9 +187,24 @@ to them. They were corrected in the same change; each case is in
 | `SET SCHEMA DEFAULT` | accepted | rejected: `DEFAULT` belongs to `SET NAMES` |
 | option values of `REINDEX` and `CLUSTER` | no `U&'...'` string | accepted |
 
+The emitter was corrected with them. `NOT` over `BETWEEN`, `IN`, `LIKE` (and
+`REGEXP` in MySQL) was always printed in the infix form, `c NOT BETWEEN d AND
+e`. That is another expression when the predicate is the operand of a tighter
+operator: `a + NOT c BETWEEN d AND e` came out as `a + c NOT BETWEEN d AND e`,
+which is `(a + c) NOT BETWEEN d AND e`, and `a BETWEEN b AND NOT c BETWEEN d
+AND e` came out as text that does not parse. The prefix form is kept now where
+the predicate is an operand of arithmetic or of another operator of that
+strength, of `LIKE` and its `ESCAPE`, of `AT TIME ZONE`, of a sign, or a bound
+of `BETWEEN`. The infix form remains everywhere else: at the top of an
+expression, in parentheses and argument lists, and after `AND` and `OR`; in
+PostgreSQL also after a comparison and `IS [NOT] DISTINCT FROM`, which bind
+more loosely than the predicates there; in MySQL also after `XOR`. The change
+applies to both dialects and to both `NODE_BETWEEN` and `NODE_PG_BETWEEN`; the
+AST digest of such a statement follows the emitted text.
+
 ## Changes for existing users of the tree
 
-Most of this work adds statements, nodes and flags that did not exist. Two
+Most of this work adds statements, nodes and flags that did not exist. Three
 changes alter what a consumer already received for input it already parsed:
 
 **`SET` clause of `CREATE FUNCTION` and `CREATE PROCEDURE`.** The clause is
@@ -209,6 +224,10 @@ rule:
 written (`SET TIME ZONE 'UTC'`) instead of as `SET timezone = 'UTC'`, its AST
 digest is `SET TIME ZONE ?` instead of `SET timezone = ?`, and an expression
 as the zone is rejected. See "Predicates and SET forms with their own nodes".
+
+**`NOT` over a predicate that is an operand** is emitted in the prefix form,
+with the AST digest that follows from it; see the paragraph above. The tree
+is unchanged.
 
 `BETWEEN SYMMETRIC` and the `IS` predicates were parsed only in part before
 (no complete tree), so their nodes replace nothing a consumer could rely on.
