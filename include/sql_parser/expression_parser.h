@@ -392,8 +392,16 @@ public:
                     *mysql_simple_expression = false;
             }
             if constexpr (D == Dialect::PostgreSQL) {
+                // IS [NOT] DISTINCT FROM ends in an operand, so, unlike the
+                // postfix IS tests, it does not chain with a following IS.
+                // So does a BETWEEN or LIKE-family predicate with the
+                // predicates of its level (BETWEEN, IN, LIKE, ILIKE, SIMILAR
+                // TO and their NOT forms); IN ends in a parenthesis and chains.
                 if ((prec == Precedence::PG_COMPARISON && previous == Precedence::PG_COMPARISON) ||
-                    (next.type == TokenType::TK_BETWEEN && previous_type == TokenType::TK_BETWEEN))
+                    (next.type == TokenType::TK_BETWEEN && previous_type == TokenType::TK_BETWEEN) ||
+                    (prec == Precedence::PG_IS && previous == Precedence::PG_IS && pg_is_distinct(left)) ||
+                    (prec == Precedence::PG_PREDICATE && previous == Precedence::PG_PREDICATE &&
+                     pg_predicate_ends_in_operand(left)))
                     return syntax_error();
             }
             const auto left_precedence = previous;
@@ -1383,6 +1391,10 @@ private:
                     static_cast<uint32_t>(close.source.ptr + close.source.len - function_source.ptr)});
             }
             if constexpr (D == Dialect::PostgreSQL) {
+                // SUBSTRING(a, b) is a production of its own, not a function
+                // application: it takes none of WITHIN GROUP, FILTER, a null
+                // treatment or OVER. What follows is left to the caller.
+                if (!qualified_function && keyword(name_token, "SUBSTRING")) return func;
                 if (keyword(tok_.peek(), "WITHIN")) {
                     if (func->flags & FLAG_FUNCTION_DISTINCT) return syntax_error();
                     for (auto* child = func->first_child; child; child = child->next_sibling)
@@ -2218,6 +2230,25 @@ private:
         return node;
     }
 
+    static bool pg_is_distinct(const AstNode* node) {
+        return node && node->type == NodeType::NODE_BINARY_OP &&
+            (node->value().equals_ci("IS DISTINCT FROM", 16) || node->value().equals_ci("IS NOT DISTINCT FROM", 20));
+    }
+
+    // A [NOT] BETWEEN predicate, or a [NOT] LIKE / ILIKE / SIMILAR TO
+    // predicate whose pattern is no quantified operand: grammar rules that end
+    // in an expression.
+    static bool pg_predicate_ends_in_operand(const AstNode* node) {
+        if (node && node->type == NodeType::NODE_UNARY_OP && node->value().equals_ci("NOT", 3))
+            node = node->first_child;
+        if (!node) return false;
+        if (node->type == NodeType::NODE_BETWEEN || node->type == NodeType::NODE_PG_BETWEEN) return true;
+        if (node->type != NodeType::NODE_PG_PATTERN_PREDICATE &&
+            !(node->type == NodeType::NODE_BINARY_OP && node->value().equals_ci("LIKE", 4))) return false;
+        const AstNode* pattern = node->first_child ? node->first_child->next_sibling : nullptr;
+        return pattern && pattern->type != NodeType::NODE_PG_QUANTIFIED_OPERAND;
+    }
+
     // The keyword after IS [NOT] of a PostgreSQL predicate with one operand,
     // consumed; null when the next tokens are none of them. The value is the
     // predicate's canonical spelling.
@@ -2264,7 +2295,16 @@ private:
         }
         node->add_child(left);
         // x BETWEEN low AND high: both bounds and the AND are required.
-        AstNode* low = parse(Precedence::COMPARISON);
+        AstNode* low = nullptr;
+        if constexpr (D == Dialect::PostgreSQL) {
+            // The lower bound is a restricted expression (b_expr): it takes
+            // comparisons and IS [NOT] DISTINCT FROM / DOCUMENT, but no NOT,
+            // COLLATE, AT TIME ZONE or other predicate without parentheses.
+            low = parse_json_xml_restricted();
+            if (low && !restricted_scalar(low)) return syntax_error();
+        } else {
+            low = parse(Precedence::COMPARISON);
+        }
         if (!low || tok_.peek().type != TokenType::TK_AND) return syntax_error();
         node->add_child(low);
         tok_.skip();

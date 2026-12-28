@@ -358,6 +358,11 @@ private:
         ChildList assignment_children(assignment);
         while (assignment && tok_.peek().type == TokenType::TK_COMMA) {
             tok_.skip();
+            // DEFAULT is the whole value of a setting, never a list element.
+            if (tok_.peek().type == TokenType::TK_DEFAULT || is_pg_default_(assignment)) {
+                tok_.flag_error_at(tok_.peek().source);
+                return false;
+            }
             AstNode* extra_val = parse_setting_value();
             if (!extra_val) {
                 if (tok_.has_error()) return false;
@@ -366,6 +371,13 @@ private:
             assignment_children.add(extra_val);
         }
         return true;
+    }
+
+    // The assignment's single value is the keyword DEFAULT.
+    static bool is_pg_default_(const AstNode* assignment) {
+        const AstNode* value = assignment->first_child ? assignment->first_child->next_sibling : nullptr;
+        return value && !value->next_sibling && value->type == NodeType::NODE_IDENTIFIER &&
+            !(value->flags & FLAG_IDENT_DELIMITED) && value->value().equals_ci("DEFAULT", 7);
     }
 
     // PostgreSQL: SET LOCAL ... (LOCAL already consumed) -- the LOCAL scope
