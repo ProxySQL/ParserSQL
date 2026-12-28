@@ -434,6 +434,9 @@ enum class NodeType : uint16_t {
     NODE_MYSQL_TEMPORAL_LITERAL, // value=DATE/TIME/TIMESTAMP as written; string literal child
     NODE_MYSQL_BINARY_CAST, // value=BINARY as written; one operand child (deprecated `BINARY expr`)
 
+    // PostgreSQL { IGNORE | RESPECT } NULLS after a function call.
+    NODE_PG_NULL_TREATMENT, // value=IGNORE NULLS or RESPECT NULLS; the function call (or its FILTER node)
+
 };
 
 } // namespace sql_parser

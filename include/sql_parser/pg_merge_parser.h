@@ -83,6 +83,32 @@ public:
                     if (!predicate) return error();
                     action->add_child(predicate);
                 }
+            } else if (take("SELECT")) {
+                // DO SELECT [ FOR { UPDATE | NO KEY UPDATE | SHARE | KEY SHARE } ]
+                // [ WHERE condition ] (PostgreSQL 19): the conflicting row is
+                // returned, optionally locked. The strength alone: no OF,
+                // NOWAIT or SKIP LOCKED.
+                action->set_value(ref("SELECT"));
+                if (take("FOR")) {
+                    const char* strength = nullptr;
+                    if (take("UPDATE")) strength = "UPDATE";
+                    else if (take("SHARE")) strength = "SHARE";
+                    else if (take("NO")) {
+                        if (!take("KEY") || !take("UPDATE")) return error();
+                        strength = "NO KEY UPDATE";
+                    } else if (take("KEY")) {
+                        if (!take("SHARE")) return error();
+                        strength = "KEY SHARE";
+                    } else return error();
+                    AstNode* lock = node(NodeType::NODE_PG_ROW_LOCK, strength);
+                    if (!lock) return error();
+                    action->add_child(lock);
+                }
+                if (is("WHERE")) {
+                    AstNode* predicate = where();
+                    if (!predicate) return error();
+                    action->add_child(predicate);
+                }
             } else return error();
             conflict->add_child(action);
             root->add_child(conflict);

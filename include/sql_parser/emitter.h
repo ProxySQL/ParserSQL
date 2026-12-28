@@ -73,6 +73,8 @@ private:
             case NodeType::NODE_AGGREGATE_FILTER:
                 emit_node(node->first_child); sb_.append(" FILTER (WHERE ");
                 emit_node(node->first_child ? node->first_child->next_sibling : nullptr); sb_.append_char(')'); break;
+            case NodeType::NODE_PG_NULL_TREATMENT:
+                emit_node(node->first_child); sb_.append_char(' '); emit_value(node); break;
             case NodeType::NODE_LATERAL:
                 sb_.append("LATERAL "); emit_node(node->first_child); break;
             case NodeType::NODE_WINDOW_FUNCTION:
@@ -1313,6 +1315,11 @@ private:
                     emit_node(child);
                 }
             }
+        } else if (action_type.equals_ci("SELECT", 6)) {
+            // DO SELECT [FOR strength] [WHERE condition]: the lock and the
+            // predicate emit their own leading space.
+            sb_.append("SELECT");
+            emit_list(node, "");
         }
     }
 

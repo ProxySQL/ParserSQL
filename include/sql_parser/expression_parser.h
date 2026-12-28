@@ -1416,6 +1416,18 @@ private:
                     filter->add_child(predicate);
                     func = filter;
                 }
+                // { IGNORE | RESPECT } NULLS (PostgreSQL 19), before OVER.
+                const bool ignore_nulls = keyword(tok_.peek(), "IGNORE");
+                if (ignore_nulls || keyword(tok_.peek(), "RESPECT")) {
+                    tok_.skip();
+                    if (!keyword(tok_.peek(), "NULLS")) return syntax_error();
+                    tok_.skip();
+                    AstNode* treatment = make_node(arena_, NodeType::NODE_PG_NULL_TREATMENT,
+                        ignore_nulls ? StringRef{"IGNORE NULLS", 12} : StringRef{"RESPECT NULLS", 13});
+                    if (!treatment) return syntax_error();
+                    treatment->add_child(func);
+                    func = treatment;
+                }
             }
             // Check for OVER clause (window function)
             if (tok_.peek().type == TokenType::TK_OVER) {
@@ -2758,6 +2770,7 @@ private:
             case NodeType::NODE_LITERAL_BIT: case NodeType::NODE_LITERAL_HEX:
             case NodeType::NODE_LITERAL_NULL: case NodeType::NODE_ASTERISK:
             case NodeType::NODE_WINDOW_FUNCTION: case NodeType::NODE_AGGREGATE_FILTER:
+            case NodeType::NODE_PG_NULL_TREATMENT:
                 return false;
             default:
                 return true;
