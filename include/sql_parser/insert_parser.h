@@ -74,8 +74,11 @@ public:
             if (query_source_start()) {
                 if (!subquery_cb_) return error();
                 source = subquery_cb_(tok_, arena_);
-            } else if (take(TokenType::TK_VALUES) || take_word("VALUE")) {
+            } else if (tok_.peek().type == TokenType::TK_VALUES ||
+                       ExpressionParser<D>::keyword(tok_.peek(), "VALUE")) {
+                const Token keyword = tok_.next_token();
                 source = parse_values_clause();
+                if (source) source->set_source(keyword.source);
                 alias_allowed = !is_replace_;
             } else if (!columns && take(TokenType::TK_SET)) {
                 source = parse_assignments(NodeType::NODE_INSERT_SET_CLAUSE);
