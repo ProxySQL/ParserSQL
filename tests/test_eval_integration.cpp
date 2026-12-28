@@ -171,6 +171,54 @@ TEST_F(EvalIntegrationTest, SelectEqualityFalse) {
     EXPECT_FALSE(v.bool_val);
 }
 
+// MySQL spells AND as && too: the same three-valued result.
+TEST_F(EvalIntegrationTest, MySQLDoubleAmpersandIsAnd) {
+    for (const char* op : {"AND", "&&"}) {
+        const std::string o = std::string(" ") + op + " ";
+        auto v = eval_select_mysql(("SELECT (1 = 1)" + o + "(2 = 2)").c_str());
+        ASSERT_EQ(v.tag, Value::TAG_BOOL) << op;
+        EXPECT_TRUE(v.bool_val) << op;
+        v = eval_select_mysql(("SELECT (1 = 1)" + o + "(1 = 2)").c_str());
+        ASSERT_EQ(v.tag, Value::TAG_BOOL) << op;
+        EXPECT_FALSE(v.bool_val) << op;
+        v = eval_select_mysql(("SELECT (1 = 2)" + o + "NULL").c_str());
+        ASSERT_EQ(v.tag, Value::TAG_BOOL) << op;
+        EXPECT_FALSE(v.bool_val) << op;
+        EXPECT_TRUE(eval_select_mysql(("SELECT (1 = 1)" + o + "NULL").c_str()).is_null()) << op;
+    }
+}
+
+// A number is a truth value in AND and OR: zero is false.
+TEST_F(EvalIntegrationTest, NumbersAreTruthValuesInAndOr) {
+    struct Case { const char* sql; bool expected; };
+    for (const Case& c : {Case{"SELECT 1 AND 1", true}, Case{"SELECT 0 AND 1", false},
+                          Case{"SELECT 1 AND 0", false}, Case{"SELECT 0 AND NULL", false},
+                          Case{"SELECT 1 OR 0", true}, Case{"SELECT 0 OR 1", true},
+                          Case{"SELECT 0 OR 0", false}, Case{"SELECT 1 OR NULL", true},
+                          Case{"SELECT 0.0 OR 0", false}, Case{"SELECT 1 && 0", false},
+                          Case{"SELECT 0 || 2", true}}) {
+        auto v = eval_select_mysql(c.sql);
+        ASSERT_EQ(v.tag, Value::TAG_BOOL) << c.sql;
+        EXPECT_EQ(v.bool_val, c.expected) << c.sql;
+    }
+    EXPECT_TRUE(eval_select_mysql("SELECT 1 AND NULL").is_null());
+    EXPECT_TRUE(eval_select_mysql("SELECT 0 OR NULL").is_null());
+}
+
+// MySQL <=> compares like = and is never NULL: two NULLs are equal.
+TEST_F(EvalIntegrationTest, MySQLNullSafeEqual) {
+    struct Case { const char* sql; bool expected; };
+    for (const Case& c : {Case{"SELECT 1 <=> 1", true}, Case{"SELECT 1 <=> 2", false},
+                          Case{"SELECT 'a' <=> 'a'", true}, Case{"SELECT 'a' <=> 'b'", false},
+                          Case{"SELECT NULL <=> NULL", true}, Case{"SELECT 1 <=> NULL", false},
+                          Case{"SELECT NULL <=> 1", false}}) {
+        auto v = eval_select_mysql(c.sql);
+        ASSERT_EQ(v.tag, Value::TAG_BOOL) << c.sql;
+        EXPECT_EQ(v.bool_val, c.expected) << c.sql;
+    }
+    EXPECT_TRUE(eval_select_mysql("SELECT 1 = NULL").is_null());
+}
+
 // ===== Function Calls =====
 
 TEST_F(EvalIntegrationTest, SelectUpperFunction) {

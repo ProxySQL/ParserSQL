@@ -31,10 +31,14 @@ struct DigestLiteral {
 struct DigestTrace {
     static constexpr uint32_t max_literals = 16;
     DigestLiteral literals[max_literals];
-    uint32_t literal_count = 0;      // all literals seen; only the first max_literals are recorded
+    // Literals written as '?'; only the first max_literals are recorded. The
+    // literals of a collapsed IN list or VALUES row are not counted: `collapsed`
+    // is set instead.
+    uint32_t literal_count = 0;
     uint32_t consumed = 0;           // input bytes up to and including the terminating ';', else all
     bool collapsed = false;          // an IN list or VALUES rows were collapsed (tokens dropped)
     bool delimited_identifier = false; // a quoted identifier lost its delimiters in the text
+    bool quoted_user_variable = false; // a quoted user-variable name was written as @?
     bool comments = false;           // a comment was skipped
     bool errors = false;             // the tokenizer returned an error token
 };
@@ -94,7 +98,8 @@ public:
     DigestResult compute(const char* sql, size_t len, DigestTrace& trace) {
         trace.literal_count = 0;
         trace.consumed = 0;
-        trace.collapsed = trace.delimited_identifier = trace.comments = trace.errors = false;
+        trace.collapsed = trace.delimited_identifier = trace.quoted_user_variable = false;
+        trace.comments = trace.errors = false;
         trace_ = &trace;
         const DigestResult result = compute_token_level(sql, len);
         trace_ = nullptr;
@@ -201,6 +206,7 @@ private:
             if (t.source.len >= 2 &&
                 (t.source.ptr[1] == '\'' || t.source.ptr[1] == '"' || t.source.ptr[1] == '`')) {
                 sb.append("@?", 2);
+                if (trace_) trace_->quoted_user_variable = true;
             } else {
                 sb.append(t.source);
             }

@@ -143,8 +143,9 @@ Value apply_binary_op(const AstNode* expr, Value left_val,
         const AstNode* right_node = detail::nth_child(expr, 1);
         if (!right_node) return value_null();
 
-        // --- Short-circuit: AND ---
-        if (detail::ref_equals_ci(op, "AND", 3)) {
+        // --- Short-circuit: AND (MySQL also spells it &&) ---
+        if (detail::ref_equals_ci(op, "AND", 3) ||
+            (D == Dialect::MySQL && op.len == 2 && op.ptr[0] == '&' && op.ptr[1] == '&')) {
             // If left is FALSE -> FALSE immediately
             if (!left_val.is_null() && left_val.tag == Value::TAG_BOOL && !left_val.bool_val)
                 return value_bool(false);
@@ -248,8 +249,17 @@ Value apply_binary_op(const AstNode* expr, Value left_val,
         // --- Standard binary: evaluate both sides, null-propagate, coerce, apply ---
         Value right_val = evaluate_expression<D>(right_node, resolve, functions, arena, subquery_exec);
 
+        // MySQL <=> is equality that treats NULL as a value: two NULLs are
+        // equal, a NULL and a value are not.
+        const bool null_safe_equal = D == Dialect::MySQL && op.len == 3 &&
+            op.ptr[0] == '<' && op.ptr[1] == '=' && op.ptr[2] == '>';
+
         // NULL propagation
-        if (left_val.is_null() || right_val.is_null()) return value_null();
+        if (left_val.is_null() || right_val.is_null()) {
+            if (null_safe_equal) return value_bool(left_val.is_null() && right_val.is_null());
+            return value_null();
+        }
+        if (null_safe_equal) op = StringRef{"=", 1};
 
         // Map to SqlType::Kind for coercion
         SqlType::Kind left_kind = tag_to_kind(left_val.tag);
