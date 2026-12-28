@@ -982,8 +982,19 @@ private:
     }
 
     void emit_alias(const AstNode* node) {
-        if (mode_ == EmitMode::DIGEST) return;  // skip aliases in digest mode
+        // DIGEST mode keeps aliases: an alias names a result column or is what
+        // qualified references (x.col) resolve to, so dropping it would give
+        // statements that differ only in their aliases the same digest.
         sb_.append(" AS ");
+        if (mode_ == EmitMode::DIGEST) {
+            // An alias written as a string literal ('x', and "x" in MySQL) is
+            // digested as a literal, as by the token-level digest.
+            const StringRef src = node->source();
+            if (!src.empty() && (src.ptr[0] == '\'' || (D == Dialect::MySQL && src.ptr[0] == '"'))) {
+                sb_.append_char('?');
+                return;
+            }
+        }
         emit_identifier(node);
         if (node->first_child) {
             sb_.append_char('('); emit_list(node, ", "); sb_.append_char(')');
