@@ -4,7 +4,7 @@
 
 namespace sql_parser {
 
-// Full PostgreSQL 18.4 keyword membership, including words represented as
+// Full PostgreSQL 19.0 keyword membership, including words represented as
 // TK_IDENTIFIER by the shared tokenizer. Derived from PostgreSQL's kwlist.h.
 // Quoted identifiers are identifiers even when their spelling is a keyword.
 inline bool pg_keyword(const Token& token) {
@@ -39,60 +39,61 @@ inline bool pg_keyword(const Token& token) {
         {"forward", 7}, {"freeze", 6}, {"from", 4}, {"full", 4}, {"function", 8}, {"functions", 9},
         {"generated", 9}, {"global", 6}, {"grant", 5}, {"granted", 7}, {"greatest", 8}, {"group", 5},
         {"grouping", 8}, {"groups", 6}, {"handler", 7}, {"having", 6}, {"header", 6}, {"hold", 4},
-        {"hour", 4}, {"identity", 8}, {"if", 2}, {"ilike", 5}, {"immediate", 9}, {"immutable", 9},
-        {"implicit", 8}, {"import", 6}, {"in", 2}, {"include", 7}, {"including", 9}, {"increment", 9},
-        {"indent", 6}, {"index", 5}, {"indexes", 7}, {"inherit", 7}, {"inherits", 8}, {"initially", 9},
-        {"inline", 6}, {"inner", 5}, {"inout", 5}, {"input", 5}, {"insensitive", 11}, {"insert", 6},
-        {"instead", 7}, {"int", 3}, {"integer", 7}, {"intersect", 9}, {"interval", 8}, {"into", 4},
-        {"invoker", 7}, {"is", 2}, {"isnull", 6}, {"isolation", 9}, {"join", 4}, {"json", 4},
-        {"json_array", 10}, {"json_arrayagg", 13}, {"json_exists", 11}, {"json_object", 11}, {"json_objectagg", 14}, {"json_query", 10},
-        {"json_scalar", 11}, {"json_serialize", 14}, {"json_table", 10}, {"json_value", 10}, {"keep", 4}, {"key", 3},
-        {"keys", 4}, {"label", 5}, {"language", 8}, {"large", 5}, {"last", 4}, {"lateral", 7},
-        {"leading", 7}, {"leakproof", 9}, {"least", 5}, {"left", 4}, {"level", 5}, {"like", 4},
-        {"limit", 5}, {"listen", 6}, {"load", 4}, {"local", 5}, {"localtime", 9}, {"localtimestamp", 14},
-        {"location", 8}, {"lock", 4}, {"locked", 6}, {"logged", 6}, {"mapping", 7}, {"match", 5},
-        {"matched", 7}, {"materialized", 12}, {"maxvalue", 8}, {"merge", 5}, {"merge_action", 12}, {"method", 6},
-        {"minute", 6}, {"minvalue", 8}, {"mode", 4}, {"month", 5}, {"move", 4}, {"name", 4},
-        {"names", 5}, {"national", 8}, {"natural", 7}, {"nchar", 5}, {"nested", 6}, {"new", 3},
-        {"next", 4}, {"nfc", 3}, {"nfd", 3}, {"nfkc", 4}, {"nfkd", 4}, {"no", 2},
-        {"none", 4}, {"normalize", 9}, {"normalized", 10}, {"not", 3}, {"nothing", 7}, {"notify", 6},
-        {"notnull", 7}, {"nowait", 6}, {"null", 4}, {"nullif", 6}, {"nulls", 5}, {"numeric", 7},
-        {"object", 6}, {"objects", 7}, {"of", 2}, {"off", 3}, {"offset", 6}, {"oids", 4},
-        {"old", 3}, {"omit", 4}, {"on", 2}, {"only", 4}, {"operator", 8}, {"option", 6},
-        {"options", 7}, {"or", 2}, {"order", 5}, {"ordinality", 10}, {"others", 6}, {"out", 3},
-        {"outer", 5}, {"over", 4}, {"overlaps", 8}, {"overlay", 7}, {"overriding", 10}, {"owned", 5},
-        {"owner", 5}, {"parallel", 8}, {"parameter", 9}, {"parser", 6}, {"partial", 7}, {"partition", 9},
-        {"passing", 7}, {"password", 8}, {"path", 4}, {"period", 6}, {"placing", 7}, {"plan", 4},
-        {"plans", 5}, {"policy", 6}, {"position", 8}, {"preceding", 9}, {"precision", 9}, {"prepare", 7},
-        {"prepared", 8}, {"preserve", 8}, {"primary", 7}, {"prior", 5}, {"privileges", 10}, {"procedural", 10},
-        {"procedure", 9}, {"procedures", 10}, {"program", 7}, {"publication", 11}, {"quote", 5}, {"quotes", 6},
-        {"range", 5}, {"read", 4}, {"real", 4}, {"reassign", 8}, {"recursive", 9}, {"ref", 3},
-        {"references", 10}, {"referencing", 11}, {"refresh", 7}, {"reindex", 7}, {"relative", 8}, {"release", 7},
-        {"rename", 6}, {"repeatable", 10}, {"replace", 7}, {"replica", 7}, {"reset", 5}, {"restart", 7},
-        {"restrict", 8}, {"return", 6}, {"returning", 9}, {"returns", 7}, {"revoke", 6}, {"right", 5},
-        {"role", 4}, {"rollback", 8}, {"rollup", 6}, {"routine", 7}, {"routines", 8}, {"row", 3},
-        {"rows", 4}, {"rule", 4}, {"savepoint", 9}, {"scalar", 6}, {"schema", 6}, {"schemas", 7},
-        {"scroll", 6}, {"search", 6}, {"second", 6}, {"security", 8}, {"select", 6}, {"sequence", 8},
-        {"sequences", 9}, {"serializable", 12}, {"server", 6}, {"session", 7}, {"session_user", 12}, {"set", 3},
-        {"setof", 5}, {"sets", 4}, {"share", 5}, {"show", 4}, {"similar", 7}, {"simple", 6},
-        {"skip", 4}, {"smallint", 8}, {"snapshot", 8}, {"some", 4}, {"source", 6}, {"sql", 3},
-        {"stable", 6}, {"standalone", 10}, {"start", 5}, {"statement", 9}, {"statistics", 10}, {"stdin", 5},
-        {"stdout", 6}, {"storage", 7}, {"stored", 6}, {"strict", 6}, {"string", 6}, {"strip", 5},
-        {"subscription", 12}, {"substring", 9}, {"support", 7}, {"symmetric", 9}, {"sysid", 5}, {"system", 6},
-        {"system_user", 11}, {"table", 5}, {"tables", 6}, {"tablesample", 11}, {"tablespace", 10}, {"target", 6},
-        {"temp", 4}, {"template", 8}, {"temporary", 9}, {"text", 4}, {"then", 4}, {"ties", 4},
-        {"time", 4}, {"timestamp", 9}, {"to", 2}, {"trailing", 8}, {"transaction", 11}, {"transform", 9},
-        {"treat", 5}, {"trigger", 7}, {"trim", 4}, {"true", 4}, {"truncate", 8}, {"trusted", 7},
-        {"type", 4}, {"types", 5}, {"uescape", 7}, {"unbounded", 9}, {"uncommitted", 11}, {"unconditional", 13},
-        {"unencrypted", 11}, {"union", 5}, {"unique", 6}, {"unknown", 7}, {"unlisten", 8}, {"unlogged", 8},
-        {"until", 5}, {"update", 6}, {"user", 4}, {"using", 5}, {"vacuum", 6}, {"valid", 5},
-        {"validate", 8}, {"validator", 9}, {"value", 5}, {"values", 6}, {"varchar", 7}, {"variadic", 8},
-        {"varying", 7}, {"verbose", 7}, {"version", 7}, {"view", 4}, {"views", 5}, {"virtual", 7},
-        {"volatile", 8}, {"when", 4}, {"where", 5}, {"whitespace", 10}, {"window", 6}, {"with", 4},
-        {"within", 6}, {"without", 7}, {"work", 4}, {"wrapper", 7}, {"write", 5}, {"xml", 3},
-        {"xmlattributes", 13}, {"xmlconcat", 9}, {"xmlelement", 10}, {"xmlexists", 9}, {"xmlforest", 9}, {"xmlnamespaces", 13},
-        {"xmlparse", 8}, {"xmlpi", 5}, {"xmlroot", 7}, {"xmlserialize", 12}, {"xmltable", 8}, {"year", 4},
-        {"yes", 3}, {"zone", 4},
+        {"hour", 4}, {"identity", 8}, {"if", 2}, {"ignore", 6}, {"ilike", 5}, {"immediate", 9},
+        {"immutable", 9}, {"implicit", 8}, {"import", 6}, {"in", 2}, {"include", 7}, {"including", 9},
+        {"increment", 9}, {"indent", 6}, {"index", 5}, {"indexes", 7}, {"inherit", 7}, {"inherits", 8},
+        {"initially", 9}, {"inline", 6}, {"inner", 5}, {"inout", 5}, {"input", 5}, {"insensitive", 11},
+        {"insert", 6}, {"instead", 7}, {"int", 3}, {"integer", 7}, {"intersect", 9}, {"interval", 8},
+        {"into", 4}, {"invoker", 7}, {"is", 2}, {"isnull", 6}, {"isolation", 9}, {"join", 4},
+        {"json", 4}, {"json_array", 10}, {"json_arrayagg", 13}, {"json_exists", 11}, {"json_object", 11}, {"json_objectagg", 14},
+        {"json_query", 10}, {"json_scalar", 11}, {"json_serialize", 14}, {"json_table", 10}, {"json_value", 10}, {"keep", 4},
+        {"key", 3}, {"keys", 4}, {"label", 5}, {"language", 8}, {"large", 5}, {"last", 4},
+        {"lateral", 7}, {"leading", 7}, {"leakproof", 9}, {"least", 5}, {"left", 4}, {"level", 5},
+        {"like", 4}, {"limit", 5}, {"listen", 6}, {"load", 4}, {"local", 5}, {"localtime", 9},
+        {"localtimestamp", 14}, {"location", 8}, {"lock", 4}, {"locked", 6}, {"logged", 6}, {"lsn", 3},
+        {"mapping", 7}, {"match", 5}, {"matched", 7}, {"materialized", 12}, {"maxvalue", 8}, {"merge", 5},
+        {"merge_action", 12}, {"method", 6}, {"minute", 6}, {"minvalue", 8}, {"mode", 4}, {"month", 5},
+        {"move", 4}, {"name", 4}, {"names", 5}, {"national", 8}, {"natural", 7}, {"nchar", 5},
+        {"nested", 6}, {"new", 3}, {"next", 4}, {"nfc", 3}, {"nfd", 3}, {"nfkc", 4},
+        {"nfkd", 4}, {"no", 2}, {"none", 4}, {"normalize", 9}, {"normalized", 10}, {"not", 3},
+        {"nothing", 7}, {"notify", 6}, {"notnull", 7}, {"nowait", 6}, {"null", 4}, {"nullif", 6},
+        {"nulls", 5}, {"numeric", 7}, {"object", 6}, {"objects", 7}, {"of", 2}, {"off", 3},
+        {"offset", 6}, {"oids", 4}, {"old", 3}, {"omit", 4}, {"on", 2}, {"only", 4},
+        {"operator", 8}, {"option", 6}, {"options", 7}, {"or", 2}, {"order", 5}, {"ordinality", 10},
+        {"others", 6}, {"out", 3}, {"outer", 5}, {"over", 4}, {"overlaps", 8}, {"overlay", 7},
+        {"overriding", 10}, {"owned", 5}, {"owner", 5}, {"parallel", 8}, {"parameter", 9}, {"parser", 6},
+        {"partial", 7}, {"partition", 9}, {"passing", 7}, {"password", 8}, {"path", 4}, {"period", 6},
+        {"placing", 7}, {"plan", 4}, {"plans", 5}, {"policy", 6}, {"position", 8}, {"preceding", 9},
+        {"precision", 9}, {"prepare", 7}, {"prepared", 8}, {"preserve", 8}, {"primary", 7}, {"prior", 5},
+        {"privileges", 10}, {"procedural", 10}, {"procedure", 9}, {"procedures", 10}, {"program", 7}, {"publication", 11},
+        {"quote", 5}, {"quotes", 6}, {"range", 5}, {"read", 4}, {"real", 4}, {"reassign", 8},
+        {"recursive", 9}, {"ref", 3}, {"references", 10}, {"referencing", 11}, {"refresh", 7}, {"reindex", 7},
+        {"relative", 8}, {"release", 7}, {"rename", 6}, {"repack", 6}, {"repeatable", 10}, {"replace", 7},
+        {"replica", 7}, {"reset", 5}, {"respect", 7}, {"restart", 7}, {"restrict", 8}, {"return", 6},
+        {"returning", 9}, {"returns", 7}, {"revoke", 6}, {"right", 5}, {"role", 4}, {"rollback", 8},
+        {"rollup", 6}, {"routine", 7}, {"routines", 8}, {"row", 3}, {"rows", 4}, {"rule", 4},
+        {"savepoint", 9}, {"scalar", 6}, {"schema", 6}, {"schemas", 7}, {"scroll", 6}, {"search", 6},
+        {"second", 6}, {"security", 8}, {"select", 6}, {"sequence", 8}, {"sequences", 9}, {"serializable", 12},
+        {"server", 6}, {"session", 7}, {"session_user", 12}, {"set", 3}, {"setof", 5}, {"sets", 4},
+        {"share", 5}, {"show", 4}, {"similar", 7}, {"simple", 6}, {"skip", 4}, {"smallint", 8},
+        {"snapshot", 8}, {"some", 4}, {"source", 6}, {"sql", 3}, {"stable", 6}, {"standalone", 10},
+        {"start", 5}, {"statement", 9}, {"statistics", 10}, {"stdin", 5}, {"stdout", 6}, {"storage", 7},
+        {"stored", 6}, {"strict", 6}, {"string", 6}, {"strip", 5}, {"subscription", 12}, {"substring", 9},
+        {"support", 7}, {"symmetric", 9}, {"sysid", 5}, {"system", 6}, {"system_user", 11}, {"table", 5},
+        {"tables", 6}, {"tablesample", 11}, {"tablespace", 10}, {"target", 6}, {"temp", 4}, {"template", 8},
+        {"temporary", 9}, {"text", 4}, {"then", 4}, {"ties", 4}, {"time", 4}, {"timestamp", 9},
+        {"to", 2}, {"trailing", 8}, {"transaction", 11}, {"transform", 9}, {"treat", 5}, {"trigger", 7},
+        {"trim", 4}, {"true", 4}, {"truncate", 8}, {"trusted", 7}, {"type", 4}, {"types", 5},
+        {"uescape", 7}, {"unbounded", 9}, {"uncommitted", 11}, {"unconditional", 13}, {"unencrypted", 11}, {"union", 5},
+        {"unique", 6}, {"unknown", 7}, {"unlisten", 8}, {"unlogged", 8}, {"until", 5}, {"update", 6},
+        {"user", 4}, {"using", 5}, {"vacuum", 6}, {"valid", 5}, {"validate", 8}, {"validator", 9},
+        {"value", 5}, {"values", 6}, {"varchar", 7}, {"variadic", 8}, {"varying", 7}, {"verbose", 7},
+        {"version", 7}, {"view", 4}, {"views", 5}, {"virtual", 7}, {"volatile", 8}, {"wait", 4},
+        {"when", 4}, {"where", 5}, {"whitespace", 10}, {"window", 6}, {"with", 4}, {"within", 6},
+        {"without", 7}, {"work", 4}, {"wrapper", 7}, {"write", 5}, {"xml", 3}, {"xmlattributes", 13},
+        {"xmlconcat", 9}, {"xmlelement", 10}, {"xmlexists", 9}, {"xmlforest", 9}, {"xmlnamespaces", 13}, {"xmlparse", 8},
+        {"xmlpi", 5}, {"xmlroot", 7}, {"xmlserialize", 12}, {"xmltable", 8}, {"year", 4}, {"yes", 3},
+        {"zone", 4},
     };
     size_t lo = 0, hi = sizeof(keywords) / sizeof(keywords[0]);
     while (lo < hi) {
@@ -130,7 +131,7 @@ inline bool pg_column_label(const Token& token) {
     return (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z');
 }
 
-// PostgreSQL 18 ColId for CTE names and output columns: unreserved and
+// PostgreSQL 19 ColId for CTE names and output columns: unreserved and
 // column-name keywords are allowed; reserved and type/function keywords are not.
 inline bool pg_column_name(const Token& token) {
     if (token.type == TokenType::TK_IDENTIFIER && token.source.ptr != token.text.ptr) return true;
@@ -177,7 +178,7 @@ inline bool pg_column_name(const Token& token) {
     return true;
 }
 
-// PostgreSQL 18 type_function_name (also used for named function arguments):
+// PostgreSQL 19 type_function_name (also used for named function arguments):
 // identifiers, unreserved keywords and type/function-name keywords. The other
 // two categories are listed here even when our tokenizer leaves them as IDENT.
 // Reference: PostgreSQL src/include/parser/kwlist.h and parser/gram.y.
@@ -239,18 +240,20 @@ inline bool pg_type_function_name(const Token& token) {
 }
 
 // Keywords that cannot be a column label without AS (`SELECT 1 year` is a
-// syntax error, `SELECT 1 AS year` is not): PostgreSQL 17 keywords outside
-// BareColLabel, checked one by one against a PostgreSQL 17.6 server. ISNULL
-// and NOTNULL are postfix operators there (`SELECT a notnull`).
+// syntax error, `SELECT 1 AS year` is not): the keywords kwlist.h marks
+// AS_LABEL, checked one by one against a PostgreSQL 17.6 server and, for the
+// two PostgreSQL 19 added (IGNORE and RESPECT, which were plain identifiers
+// and bare labels before), against a 19.0 server. ISNULL and NOTNULL are
+// postfix operators there (`SELECT a notnull`).
 inline bool pg_requires_as_label(const Token& token) {
     if (token.text.empty() || token.source.ptr != token.text.ptr) return false;
     static constexpr StringRef keywords[] = {
         {"array", 5}, {"as", 2}, {"char", 4}, {"character", 9}, {"create", 6}, {"day", 3},
         {"except", 6}, {"fetch", 5}, {"filter", 6}, {"for", 3}, {"from", 4}, {"grant", 5},
-        {"group", 5}, {"having", 6}, {"hour", 4}, {"intersect", 9}, {"into", 4}, {"isnull", 6},
-        {"limit", 5}, {"minute", 6}, {"month", 5}, {"notnull", 7}, {"offset", 6}, {"on", 2},
-        {"order", 5}, {"over", 4},
-        {"overlaps", 8}, {"precision", 9}, {"returning", 9}, {"second", 6}, {"to", 2},
+        {"group", 5}, {"having", 6}, {"hour", 4}, {"ignore", 6}, {"intersect", 9}, {"into", 4},
+        {"isnull", 6}, {"limit", 5}, {"minute", 6}, {"month", 5}, {"notnull", 7}, {"offset", 6},
+        {"on", 2}, {"order", 5}, {"over", 4},
+        {"overlaps", 8}, {"precision", 9}, {"respect", 7}, {"returning", 9}, {"second", 6}, {"to", 2},
         {"union", 5}, {"varying", 7}, {"where", 5}, {"window", 6}, {"with", 4},
         {"within", 6}, {"without", 7}, {"year", 4},
     };
