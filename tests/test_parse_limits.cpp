@@ -108,6 +108,13 @@ std::vector<Case> pg_nested(size_t n) {
         {"set_value_nest", "SET x = " + nest("(", "1", ")", n)},
         {"do_like_nest", "SELECT 1 LIKE " + nest("(", "'a'", ")", n)},
         {"between_nest", "SELECT 1 BETWEEN " + nest("(1 BETWEEN ", "1", " AND 1)", n) + " AND 1"},
+        {"between_symmetric_nest", "SELECT 1 BETWEEN SYMMETRIC " + nest("(1 BETWEEN SYMMETRIC ", "1", " AND 1)", n) + " AND 1"},
+        {"is_unknown_nest", "SELECT " + nest("(", "true", " IS UNKNOWN)", n)},
+        {"is_normalized_nest", "SELECT " + nest("(", "'a'", " IS NFC NORMALIZED)::text", n)},
+        {"null_treatment_nest", "SELECT " + nest("lag(", "1", ") IGNORE NULLS OVER ()", n)},
+        {"on_conflict_select_nest", "INSERT INTO a VALUES (1) ON CONFLICT (x) DO SELECT FOR UPDATE WHERE " +
+            nest("(", "true", ")", n) + " RETURNING *"},
+        {"publication_filter_nest", "CREATE PUBLICATION p FOR TABLE a WHERE (" + nest("(", "true", ")", n) + ")"},
         {"quantified_nest", "SELECT 1 = ANY (" + nest("ARRAY[(SELECT 1 = ANY (", "ARRAY[1]", "))]", n) + ")"},
         {"order_by_nest", "SELECT 1 FROM a ORDER BY " + nest("(", "x", ")", n)},
         {"limit_nest", "SELECT 1 LIMIT " + nest("(", "1", ")", n)},
@@ -214,6 +221,21 @@ std::vector<Case> pg_chains(size_t n) {
         {"drop_table_list", "DROP TABLE t" + rep(", t", n)},
         {"grouping_sets_list", "SELECT 1 FROM t GROUP BY GROUPING SETS ((a)" + rep(", (a)", n) + ")"},
         {"prepare_types", "PREPARE p (int" + rep(", int", n) + ") AS SELECT 1"},
+        {"repack_options", "REPACK (VERBOSE" + rep(", VERBOSE", n) + ") t"},
+        {"repack_columns", "REPACK t (a" + rep(", a", n) + ")"},
+        {"checkpoint_options", "CHECKPOINT (MODE FAST" + rep(", MODE FAST", n) + ")"},
+        {"wait_options", "WAIT FOR LSN '0/0' WITH (TIMEOUT 1" + rep(", TIMEOUT 1", n) + ")"},
+        {"publication_tables", "CREATE PUBLICATION p FOR TABLE t" + rep(", t", n)},
+        {"publication_table_columns", "CREATE PUBLICATION p FOR TABLE t (a" + rep(", a", n) + ")"},
+        {"publication_schemas", "CREATE PUBLICATION p FOR TABLES IN SCHEMA s" + rep(", s", n)},
+        {"publication_except", "CREATE PUBLICATION p FOR ALL TABLES EXCEPT (TABLE t" + rep(", t", n) + ")"},
+        {"publication_options", "CREATE PUBLICATION p WITH (a = b" + rep(", a = b", n) + ")"},
+        {"subscription_publications", "CREATE SUBSCRIPTION s SERVER v PUBLICATION p" + rep(", p", n)},
+        {"alter_system_values", "ALTER SYSTEM SET x = a" + rep(", a", n)},
+        {"is_unknown_and_chain", "SELECT 1 FROM t WHERE a IS UNKNOWN" + rep(" AND a IS UNKNOWN", n)},
+        {"between_symmetric_or_chain", "SELECT 1 FROM t WHERE a BETWEEN SYMMETRIC 1 AND 2" +
+            rep(" OR a BETWEEN SYMMETRIC 1 AND 2", n)},
+        {"null_treatment_list", "SELECT lag(a) IGNORE NULLS OVER ()" + rep(", lag(a) IGNORE NULLS OVER ()", n) + " FROM t"},
     };
 }
 
