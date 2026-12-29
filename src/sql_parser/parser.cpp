@@ -139,6 +139,19 @@ ParseResult Parser<D>::parse_after_inspection(const char* sql, size_t len, bool 
     return result;
 }
 
+MySQLParsedStatement parse_mysql_statement(Parser<Dialect::MySQL>& parser, std::string_view sql,
+                                           MySQLShapeOptions options) {
+    parser.reset();
+    if (parser.tokenizer_.allows_mysql_named_placeholders())
+        return {ParseResult{}, {MySQLShapeStatus::lexical_error, {}, {}}};
+    const MySQLLexicalMode mode{parser.mysql_backslash_escapes(), parser.tokenizer_.mysql_ansi_quotes()};
+    auto shape = scan_mysql_statement_shape(sql, mode, options);
+    ParseResult parsed;
+    if (shape.status == MySQLShapeStatus::ok)
+        parsed = parser.parse_after_inspection(sql.data(), sql.size(), shape.user_variables, false, shape.comments);
+    return {parsed, std::move(shape)};
+}
+
 template <Dialect D>
 BatchParseResult Parser<D>::parse_all(const char* sql, size_t len) {
     arena_.reset();

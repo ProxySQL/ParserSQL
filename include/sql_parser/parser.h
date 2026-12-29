@@ -6,6 +6,7 @@
 #include "sql_parser/tokenizer.h"
 #include "sql_parser/ast.h"
 #include "sql_parser/parse_result.h"
+#include "sql_parser/mysql_statement_shape.h"
 #include "sql_parser/stmt_cache.h"
 #include "sql_parser/user_variable.h"
 
@@ -28,6 +29,21 @@ struct ParserConfig {
     bool pg_standard_conforming_strings = true;
     bool mysql_ansi_quotes = false;
 };
+
+struct MySQLParsedStatement {
+    ParseResult parsed;
+    MySQLStatementShape shape;
+};
+
+template <Dialect D> class Parser;
+
+// Inspect source slots and parse a single statement using the parser's lexical
+// mode. Like parse(), the SQL and parser arena must outlive the returned AST.
+// Lexical failure leaves the AST empty, including when a budget is exhausted.
+// Slot ordinals are defined for native '?' markers only: a parser configured
+// with allow_mysql_named_placeholders gets MySQLShapeStatus::lexical_error.
+MySQLParsedStatement parse_mysql_statement(Parser<Dialect::MySQL>& parser, std::string_view sql,
+                                           MySQLShapeOptions options);
 
 template <Dialect D>
 class Parser {
@@ -83,6 +99,8 @@ public:
     void prepare_cache_evict(uint32_t stmt_id);
 
 private:
+    friend MySQLParsedStatement parse_mysql_statement(Parser<Dialect::MySQL>&, std::string_view,
+                                                      MySQLShapeOptions);
     ParseResult parse_after_inspection(const char* sql, size_t len, bool has_user_variables,
                                        bool has_executable_comments, bool has_comments);
     Arena arena_;
