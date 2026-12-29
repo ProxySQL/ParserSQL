@@ -13,17 +13,37 @@ public:
     void reset(const char* input, size_t len) {
         start_ = input;
         cursor_ = input;
+        consumed_token_end_ = input;
         end_ = input + len;
         has_peeked_ = false;
         has_error_ = false;
         has_fatal_error_ = false;
         has_user_variables_ = false;
+        has_executable_comments_ = false;
+        has_comments_ = false;
         hint_allowed_ = false;
         after_dot_ = false;
+        parse_depth_ = 0;
+        parse_depth_exceeded_ = false;
         paren_depth_ = 0;
         first_open_paren_ = nullptr;
         error_source_ = {};
     }
+
+    // Shared by expression and query parsers using this tokenizer. Lookahead
+    // copies retain a snapshot; parsing continues on the original tokenizer.
+    void set_max_parse_depth(size_t depth) { max_parse_depth_ = depth < 128 ? depth : 128; }
+    bool enter_parse() {
+        if (parse_depth_ >= max_parse_depth_) {
+            parse_depth_exceeded_ = true;
+            flag_fatal_error_at(peek().source);
+            return false;
+        }
+        ++parse_depth_;
+        return true;
+    }
+    void leave_parse() { --parse_depth_; }
+    bool parse_depth_exceeded() const { return parse_depth_exceeded_; }
 
     // True iff the tokenizer has emitted at least one TK_ERROR token since
     // the last reset(). Lets callers distinguish "couldn't build an AST"
@@ -32,7 +52,16 @@ public:
     bool has_error() const { return has_error_; }
     bool has_fatal_error() const { return has_fatal_error_; }
     bool has_user_variables() const { return has_user_variables_; }
+    bool has_executable_comments() const { return has_executable_comments_; }
+    // Sticky since reset, including optimizer hints and executable comments.
+    bool has_comments() const { return has_comments_; }
+    // End of the last consumed token, or input_begin() before any consumption.
+    // Peeking and consuming EOF do not change this boundary.
+    const char* consumed_token_end() const { return consumed_token_end_; }
     StringRef error_source() const { return error_source_; }
+
+    void set_mysql_backslash_escapes(bool enabled) { mysql_backslash_escapes_ = enabled; }
+    bool mysql_backslash_escapes() const { return mysql_backslash_escapes_; }
 
     // Hook for parser-level (non-tokenizer) errors -- when the parser
     // detects clearly invalid input (e.g. `SET = X`, `SET x = ;`,
@@ -49,11 +78,16 @@ public:
     }
 
     Token next_token() {
+        Token token;
         if (has_peeked_) {
             has_peeked_ = false;
-            return peeked_;
+            token = peeked_;
+        } else {
+            token = scan_token();
         }
-        return scan_token();
+        if (token.type != TokenType::TK_EOF)
+            consumed_token_end_ = token.source.ptr + token.source.len;
+        return token;
     }
 
     Token peek() {
@@ -64,13 +98,7 @@ public:
         return peeked_;
     }
 
-    void skip() {
-        if (has_peeked_) {
-            has_peeked_ = false;
-        } else {
-            scan_token();
-        }
-    }
+    void skip() { (void)next_token(); }
 
     // Expose start/end of input for remaining-input calculation and for
     // safe lookback (e.g. detecting whether an identifier token was source-
@@ -81,6 +109,7 @@ public:
 private:
     const char* start_ = nullptr;
     const char* cursor_ = nullptr;
+    const char* consumed_token_end_ = nullptr;
     const char* end_ = nullptr;
     Token peeked_;
     bool has_peeked_ = false;
@@ -89,6 +118,12 @@ private:
     bool has_error_ = false;
     bool has_fatal_error_ = false;
     bool has_user_variables_ = false;
+    bool has_executable_comments_ = false;
+    bool has_comments_ = false;
+    bool parse_depth_exceeded_ = false;
+    size_t parse_depth_ = 0;
+    size_t max_parse_depth_ = 128;
+    bool mysql_backslash_escapes_ = true;
     uint32_t paren_depth_ = 0;
     const char* first_open_paren_ = nullptr;
     StringRef error_source_;
@@ -126,6 +161,7 @@ private:
                   (static_cast<unsigned char>(peek_char(2)) <= 0x20 ||
                    static_cast<unsigned char>(peek_char(2)) == 0x7f)));
             if (dash_comment) {
+                has_comments_ = true;
                 hint_allowed_ = false;
                 cursor_ += 2;
                 while (cursor_ < end_ && *cursor_ != '\n') ++cursor_;
@@ -135,6 +171,7 @@ private:
             // # line comment (MySQL only)
             if constexpr (D == Dialect::MySQL) {
                 if (c == '#') {
+                    has_comments_ = true;
                     hint_allowed_ = false;
                     ++cursor_;
                     while (cursor_ < end_ && *cursor_ != '\n') ++cursor_;
@@ -144,6 +181,7 @@ private:
 
             // /* block comment */
             if (c == '/' && peek_char(1) == '*') {
+                has_comments_ = true;
                 if constexpr (D == Dialect::MySQL) {
                     if (hint_allowed_ && peek_char(2) == '+') return;
                 }
@@ -173,6 +211,7 @@ private:
                     const bool executable = cursor_ < end_ &&
                         (*cursor_ == '!' ||
                          (cursor_ + 1 < end_ && cursor_[0] == 'M' && cursor_[1] == '!'));
+                    if (executable) has_executable_comments_ = true;
                     bool has_user_variable_marker = false;
                     bool closed = false;
                     while (cursor_ < end_) {
@@ -236,36 +275,108 @@ private:
                      static_cast<uint32_t>(source_start - start_)};
     }
 
+    // Validate one UTF-8 scalar without reading past the input. High bytes
+    // participate in identifiers; do not split a name into ASCII keyword tokens.
+    size_t utf8_identifier_char_length(const char* p) const {
+        const size_t left = static_cast<size_t>(end_ - p);
+        const auto c = static_cast<unsigned char>(*p);
+        size_t n = c >= 0xc2 && c <= 0xdf ? 2 :
+                   c >= 0xe0 && c <= 0xef ? 3 :
+                   c >= 0xf0 && c <= 0xf4 ? 4 : 0;
+        if (n == 0 || left < n) return 0;
+        for (size_t i = 1; i < n; ++i) {
+            const auto b = static_cast<unsigned char>(p[i]);
+            if (b < 0x80 || b > 0xbf) return 0;
+        }
+        const auto second = static_cast<unsigned char>(p[1]);
+        if ((c == 0xe0 && second < 0xa0) || (c == 0xed && second >= 0xa0) ||
+            (c == 0xf0 && second < 0x90) || (c == 0xf4 && second >= 0x90)) return 0;
+        return n;
+    }
+
+    // make_token() for an identifier or keyword: none of the bookkeeping for
+    // errors, parentheses, end of input or user variables applies to a word.
+    Token make_word_token(TokenType type, const char* start, uint32_t len) {
+        if constexpr (D == Dialect::MySQL) {
+            hint_allowed_ = !after_dot_ && (type == TokenType::TK_SELECT || type == TokenType::TK_INSERT ||
+                type == TokenType::TK_UPDATE || type == TokenType::TK_DELETE || type == TokenType::TK_REPLACE);
+            after_dot_ = false;
+        }
+        return Token{type, StringRef{start, len}, StringRef{start, len},
+                     static_cast<uint32_t>(start - start_)};
+    }
+
+    // word_char_fold()[c] is c folded to lower case when c is an ASCII word
+    // character ([A-Za-z0-9_]) and 0 otherwise. One load classifies the byte
+    // and gives what the keyword hash consumes for it.
+    static const uint8_t* word_char_fold() {
+        struct Table {
+            uint8_t fold[256];
+            constexpr Table() : fold() {
+                for (int c = 0; c < 256; ++c) {
+                    if (c >= 'A' && c <= 'Z') fold[c] = static_cast<uint8_t>(c + 32);
+                    else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')
+                        fold[c] = static_cast<uint8_t>(c);
+                    else fold[c] = 0;
+                }
+            }
+        };
+        static constexpr Table table{};
+        return table.fold;
+    }
+
     Token scan_identifier_or_keyword() {
-        const char* start = cursor_;
-        while (cursor_ < end_) {
-            char c = *cursor_;
-            bool is_cont = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                           (c >= '0' && c <= '9') || c == '_';
+        const char* const start = cursor_;
+        const char* const end = end_;
+        const uint8_t* const fold = word_char_fold();
+        const char* p = start;
+        // The keyword hash is computed while the word is scanned. A word
+        // with a non-ASCII character or a `$` is not a keyword.
+        uint32_t hash = keyword_hash::HASH_SEED;
+        bool keyword_candidate = true;
+        while (p < end) {
+            const auto c = static_cast<unsigned char>(*p);
+            if (const uint8_t folded = fold[c]) {
+                hash = (hash ^ folded) * 0x01000193u;
+                ++p;
+                continue;
+            }
+            if (c >= 0x80) {
+                const size_t n = utf8_identifier_char_length(p);
+                if (n == 0) {
+                    cursor_ = p + 1;
+                    return make_token(TokenType::TK_ERROR, start,
+                                      static_cast<uint32_t>(cursor_ - start));
+                }
+                p += n;
+                keyword_candidate = false;
+                continue;
+            }
             // PostgreSQL allows `$` as an identifier continuation char (but
             // not as the first char, which is enforced because $ at start
             // is handled by the $$ / $N branches in next_token_impl()).
             // e.g. `SET search_path = schema$1` — `schema$1` is a single
             // identifier, not `schema` followed by the placeholder `$1`.
-            if (!is_cont && D == Dialect::PostgreSQL && c == '$' && cursor_ > start) {
-                is_cont = true;
+            if (D == Dialect::PostgreSQL && c == '$' && p > start) {
+                ++p;
+                keyword_candidate = false;
+                continue;
             }
-            if (is_cont) {
-                ++cursor_;
-            } else {
-                break;
-            }
+            break;
         }
-        uint32_t len = static_cast<uint32_t>(cursor_ - start);
+        cursor_ = p;
+        const uint32_t len = static_cast<uint32_t>(p - start);
 
         // Keyword lookup
-        TokenType kw;
-        if constexpr (D == Dialect::MySQL) {
-            kw = mysql_keywords::lookup(start, len);
-        } else {
-            kw = pgsql_keywords::lookup(start, len);
+        TokenType kw = TokenType::TK_IDENTIFIER;
+        if (keyword_candidate) {
+            if constexpr (D == Dialect::MySQL) {
+                kw = mysql_keywords::lookup_hashed(start, len, hash);
+            } else {
+                kw = pgsql_keywords::lookup_hashed(start, len, hash);
+            }
         }
-        return make_token(kw, start, len);
+        return make_word_token(kw, start, len);
     }
 
     Token scan_number() {
@@ -356,7 +467,7 @@ private:
                 }
                 break;  // end of string
             }
-            if (*cursor_ == '\\' && (D == Dialect::MySQL || escape_prefix)) {
+            if (*cursor_ == '\\' && ((D == Dialect::MySQL && mysql_backslash_escapes_) || escape_prefix)) {
                 ++cursor_;  // skip escaped char
                 if (cursor_ < end_) ++cursor_;
             } else {
@@ -385,7 +496,7 @@ private:
                 }
                 break;
             }
-            if (*cursor_ == '\\') {
+            if (*cursor_ == '\\' && mysql_backslash_escapes_) {
                 ++cursor_;
                 if (cursor_ < end_) ++cursor_;
             } else {
@@ -530,6 +641,22 @@ private:
         }
     }
 
+    // Token type of a one-character PostgreSQL operator.
+    static TokenType pg_single_operator(char c) {
+        switch (c) {
+            case '+': return TokenType::TK_PLUS;
+            case '-': return TokenType::TK_MINUS;
+            case '*': return TokenType::TK_ASTERISK;
+            case '/': return TokenType::TK_SLASH;
+            case '%': return TokenType::TK_PERCENT;
+            case '^': return TokenType::TK_CARET;
+            case '=': return TokenType::TK_EQUAL;
+            case '<': return TokenType::TK_LESS;
+            case '>': return TokenType::TK_GREATER;
+            default: return TokenType::TK_PG_OPERATOR;
+        }
+    }
+
     Token scan_pg_operator() {
         const char* start = cursor_;
         while (cursor_ < end_ && pg_operator_char(*cursor_)) {
@@ -550,18 +677,7 @@ private:
         TokenType type = TokenType::TK_PG_OPERATOR;
         if (len >= 64) type = TokenType::TK_ERROR;
         else if (len == 1) {
-            switch (*start) {
-                case '+': type = TokenType::TK_PLUS; break;
-                case '-': type = TokenType::TK_MINUS; break;
-                case '*': type = TokenType::TK_ASTERISK; break;
-                case '/': type = TokenType::TK_SLASH; break;
-                case '%': type = TokenType::TK_PERCENT; break;
-                case '^': type = TokenType::TK_CARET; break;
-                case '=': type = TokenType::TK_EQUAL; break;
-                case '<': type = TokenType::TK_LESS; break;
-                case '>': type = TokenType::TK_GREATER; break;
-                default: break;
-            }
+            type = pg_single_operator(*start);
         } else if (len == 2) {
             if (start[0] == '<' && start[1] == '=') type = TokenType::TK_LESS_EQUAL;
             else if (start[0] == '>' && start[1] == '=') type = TokenType::TK_GREATER_EQUAL;
@@ -573,13 +689,33 @@ private:
     }
 
     Token scan_token() {
-        skip_whitespace_and_comments();
+        // The usual separator is one space. Beyond it, whitespace is at most
+        // ' ' and a comment starts with '-', '/' or '#': any other byte
+        // begins a token right here.
+        if (cursor_ < end_ && *cursor_ == ' ') ++cursor_;
+        if (cursor_ < end_) {
+            const auto first = static_cast<unsigned char>(*cursor_);
+            if (first <= ' ' || first == '-' || first == '/' || first == '#')
+                skip_whitespace_and_comments();
+        }
 
         if (cursor_ >= end_) {
             return make_token(TokenType::TK_EOF, cursor_, 0);
         }
 
         char c = *cursor_;
+
+        // Punctuation that is a token by itself in both dialects: it starts
+        // no literal, comment, hint or longer operator.
+        switch (c) {
+            case '(': { const char* s = cursor_++; return make_token(TokenType::TK_LPAREN, s, 1); }
+            case ')': { const char* s = cursor_++; return make_token(TokenType::TK_RPAREN, s, 1); }
+            case '[': { const char* s = cursor_++; return make_token(TokenType::TK_LBRACKET, s, 1); }
+            case ']': { const char* s = cursor_++; return make_token(TokenType::TK_RBRACKET, s, 1); }
+            case ',': { const char* s = cursor_++; return make_token(TokenType::TK_COMMA, s, 1); }
+            case ';': { const char* s = cursor_++; return make_token(TokenType::TK_SEMICOLON, s, 1); }
+            default: break;
+        }
 
         if constexpr (D == Dialect::MySQL) {
             if (hint_allowed_ && c == '/' && peek_char(1) == '*' && peek_char(2) == '+') {
@@ -613,7 +749,8 @@ private:
         }
 
         // Identifiers and keywords
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_') {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+            static_cast<unsigned char>(c) >= 0x80) {
             return scan_identifier_or_keyword();
         }
 
@@ -646,7 +783,17 @@ private:
         }
 
         if constexpr (D == Dialect::PostgreSQL) {
-            if (pg_operator_char(c)) return scan_pg_operator();
+            if (pg_operator_char(c)) {
+                // An operator character followed by something else is a
+                // one-character operator: no run to scan, and no comment can
+                // start here (those were skipped above).
+                if (cursor_ + 1 >= end_ || !pg_operator_char(cursor_[1])) {
+                    const char* s = cursor_;
+                    ++cursor_;
+                    return make_token(pg_single_operator(c), s, 1);
+                }
+                return scan_pg_operator();
+            }
         }
 
         // @ and @@
@@ -705,6 +852,16 @@ private:
             char c2 = peek_char(1);
 
             if constexpr (D == Dialect::MySQL) {
+                if (c == '<' && c2 == '=' && peek_char(2) == '>') {
+                    const char* start = cursor_;
+                    cursor_ += 3;
+                    return make_token(TokenType::TK_MYSQL_NULL_SAFE_EQUAL, start, 3);
+                }
+                if (c == '&' && c2 == '&') {
+                    const char* start = cursor_;
+                    cursor_ += 2;
+                    return make_token(TokenType::TK_MYSQL_LOGICAL_AND, start, 2);
+                }
                 if (c == '-' && c2 == '>') {
                     const char* start = cursor_;
                     cursor_ += 2;
@@ -759,6 +916,20 @@ private:
             default:  return make_token(TokenType::TK_ERROR, s, 1);
         }
     }
+};
+
+template <Dialect D>
+class ParseDepthGuard {
+public:
+    explicit ParseDepthGuard(Tokenizer<D>& tokenizer)
+        : tokenizer_(tokenizer), entered_(tokenizer.enter_parse()) {}
+    ~ParseDepthGuard() { if (entered_) tokenizer_.leave_parse(); }
+    explicit operator bool() const { return entered_; }
+    ParseDepthGuard(const ParseDepthGuard&) = delete;
+    ParseDepthGuard& operator=(const ParseDepthGuard&) = delete;
+private:
+    Tokenizer<D>& tokenizer_;
+    bool entered_;
 };
 
 } // namespace sql_parser
