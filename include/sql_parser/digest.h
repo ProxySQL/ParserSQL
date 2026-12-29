@@ -31,10 +31,14 @@ struct DigestLiteral {
 struct DigestTrace {
     static constexpr uint32_t max_literals = 16;
     DigestLiteral literals[max_literals];
-    uint32_t literal_count = 0;      // all literals seen; only the first max_literals are recorded
+    // Literals written as '?'; only the first max_literals are recorded. The
+    // literals of a collapsed IN list or VALUES row are not counted: `collapsed`
+    // is set instead.
+    uint32_t literal_count = 0;
     uint32_t consumed = 0;           // input bytes up to and including the terminating ';', else all
     bool collapsed = false;          // an IN list or VALUES rows were collapsed (tokens dropped)
     bool delimited_identifier = false; // a quoted identifier lost its delimiters in the text
+    bool quoted_user_variable = false; // a quoted user-variable name was written as @?
     bool comments = false;           // a comment was skipped
     bool errors = false;             // the tokenizer returned an error token
 };
@@ -81,12 +85,21 @@ public:
         return compute_token_level(sql, len);
     }
 
+    // MySQL string escape mode of the token-level digest; see
+    // Parser::set_mysql_backslash_escapes(). With the wrong mode a string such
+    // as 'a\' is read with a different end, and the normalized text and hash
+    // differ from the server's view of the statement. The AST digest does not
+    // depend on it: the AST was tokenized by the parser in its own mode.
+    void set_mysql_backslash_escapes(bool enabled) { mysql_backslash_escapes_ = enabled; }
+    bool mysql_backslash_escapes() const { return mysql_backslash_escapes_; }
+
     // The same token-level digest, also reporting in 'trace' what the
     // normalized text no longer shows. One tokenizer pass either way.
     DigestResult compute(const char* sql, size_t len, DigestTrace& trace) {
         trace.literal_count = 0;
         trace.consumed = 0;
-        trace.collapsed = trace.delimited_identifier = trace.comments = trace.errors = false;
+        trace.collapsed = trace.delimited_identifier = trace.quoted_user_variable = false;
+        trace.comments = trace.errors = false;
         trace_ = &trace;
         const DigestResult result = compute_token_level(sql, len);
         trace_ = nullptr;
@@ -95,6 +108,7 @@ public:
 
 private:
     Arena& arena_;
+    bool mysql_backslash_escapes_ = true;
     DigestTrace* trace_ = nullptr;
     const char* input_ = nullptr;
 
@@ -109,6 +123,7 @@ private:
         return type == TokenType::TK_INTEGER ||
                type == TokenType::TK_FLOAT ||
                type == TokenType::TK_STRING ||
+               type == TokenType::TK_UNICODE_STRING ||
                type == TokenType::TK_HEX_LITERAL ||
                type == TokenType::TK_BIT_LITERAL;
     }
@@ -191,6 +206,7 @@ private:
             if (t.source.len >= 2 &&
                 (t.source.ptr[1] == '\'' || t.source.ptr[1] == '"' || t.source.ptr[1] == '`')) {
                 sb.append("@?", 2);
+                if (trace_) trace_->quoted_user_variable = true;
             } else {
                 sb.append(t.source);
             }
@@ -216,6 +232,7 @@ private:
     // Token-level digest: walk tokens, normalize, hash
     DigestResult compute_token_level(const char* sql, size_t len) {
         Tokenizer<D> tok;
+        if constexpr (D == Dialect::MySQL) tok.set_mysql_backslash_escapes(mysql_backslash_escapes_);
         tok.reset(sql, len);
         input_ = sql;
         StringBuilder sb(arena_);

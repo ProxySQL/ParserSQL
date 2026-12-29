@@ -147,6 +147,18 @@ TEST_F(PlanExecutorTest, SelectDistinctDept) {
     EXPECT_EQ(depts.size(), 2u);
 }
 
+// MySQL spells DISTINCT as DISTINCTROW too.
+TEST_F(PlanExecutorTest, SelectDistinctrowDept) {
+    auto rs = run_query("SELECT DISTINCTROW dept FROM users");
+    ASSERT_EQ(rs.row_count(), 2u); // Engineering and Sales
+    std::set<std::string> depts;
+    for (const auto& row : rs.rows) {
+        std::string dept(row.get(0).str_val.ptr, row.get(0).str_val.len);
+        depts.insert(dept);
+    }
+    EXPECT_EQ(depts.size(), 2u);
+}
+
 // SELECT name FROM users WHERE name LIKE 'A%' → LIKE filter
 TEST_F(PlanExecutorTest, SelectWithLike) {
     auto rs = run_query("SELECT name FROM users WHERE name LIKE 'A%'");

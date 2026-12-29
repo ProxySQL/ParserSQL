@@ -84,7 +84,7 @@ private:
                 if (c->type == NodeType::NODE_JOIN_CLAUSE) has_join = true;
                 ++ref_count;
             }
-            if (ref_count == 1 && !has_join) {
+            if (ref_count == 1 && !has_join && from->first_child->type != NodeType::NODE_MYSQL_TABLE_GROUP) {
                 // Single table -- add TABLE_REF directly
                 root->add_child(from->first_child);
             } else {
@@ -139,7 +139,9 @@ private:
         if (tok_.peek().type == TokenType::TK_ONLY) {
             AstNode* opts = make_node(arena_, NodeType::NODE_STMT_OPTIONS);
             Token only_tok = tok_.next_token();
-            opts->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, only_tok.text));
+            AstNode* only = make_node(arena_, NodeType::NODE_IDENTIFIER, only_tok.text);
+            if (!opts || !only) return expr_parser_.syntax_error();
+            opts->add_child(only);
             root->add_child(opts);
         }
 
@@ -186,8 +188,9 @@ private:
             if (tok_.peek().type != type) continue;
             Token t = tok_.next_token();
             if (!opts) opts = make_node(arena_, NodeType::NODE_STMT_OPTIONS);
-            if (!opts) return expr_parser_.syntax_error();
-            opts->add_child(make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, t));
+            AstNode* option = opts ? make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, t) : nullptr;
+            if (!option) return expr_parser_.syntax_error();
+            opts->add_child(option);
         }
         return opts;
     }
@@ -197,10 +200,11 @@ private:
         AstNode* set_clause = make_node(arena_, NodeType::NODE_UPDATE_SET_CLAUSE);
         if (!set_clause) return nullptr;
 
+        ChildList set_clause_children(set_clause);
         while (true) {
             AstNode* item = parse_set_item();
             if (!item) return expr_parser_.syntax_error();
-            set_clause->add_child(item);
+            set_clause_children.add(item);
             if (tok_.peek().type == TokenType::TK_COMMA) {
                 tok_.skip();
             } else {
@@ -225,13 +229,14 @@ private:
             if (!qualified) return expr_parser_.syntax_error();
             qualified->add_child(target);
             unsigned parts = 1;
+            ChildList qualified_children(qualified);
             while (tok_.peek().type == TokenType::TK_DOT) {
                 tok_.skip();
                 Token component = tok_.next_token();
                 if (++parts > 3 || !mysql_identifier_word(component)) return expr_parser_.syntax_error();
                 auto* name = make_identifier(component);
                 if (!name) return expr_parser_.syntax_error();
-                qualified->add_child(name);
+                qualified_children.add(name);
             }
             target = qualified;
         }
@@ -250,9 +255,13 @@ private:
     AstNode* parse_where_clause() {
         AstNode* where = make_node(arena_, NodeType::NODE_WHERE_CLAUSE);
         if (!where) return nullptr;
+        const char* start = nullptr;
+        if constexpr (D == Dialect::MySQL) start = tok_.peek().source.ptr;
         AstNode* expr = expr_parser_.parse();
         if (!expr || !mysql_value_expression(expr)) return expr_parser_.syntax_error();
         where->add_child(expr);
+        if constexpr (D == Dialect::MySQL)
+            where->set_source({start, static_cast<uint32_t>(tok_.consumed_token_end() - start)});
         return where;
     }
 
@@ -261,23 +270,27 @@ private:
         AstNode* order_by = make_node(arena_, NodeType::NODE_ORDER_BY_CLAUSE);
         if (!order_by) return nullptr;
 
+        ChildList order_by_children(order_by);
         while (true) {
             AstNode* expr = expr_parser_.parse();
             if (!expr || !mysql_value_expression(expr)) return expr_parser_.syntax_error();
 
             AstNode* item = make_node(arena_, NodeType::NODE_ORDER_BY_ITEM);
+            if (!item) return expr_parser_.syntax_error();
             item->add_child(expr);
 
             // Optional ASC/DESC
             Token dir = tok_.peek();
             if (dir.type == TokenType::TK_ASC || dir.type == TokenType::TK_DESC) {
                 tok_.skip();
-                item->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER,
+                AstNode* direction = make_node(arena_, NodeType::NODE_IDENTIFIER,
                     dir.type == TokenType::TK_ASC ? StringRef{"ASC", 3}
-                                                  : StringRef{"DESC", 4}));
+                                                  : StringRef{"DESC", 4});
+                if (!direction) return expr_parser_.syntax_error();
+                item->add_child(direction);
             }
 
-            order_by->add_child(item);
+            order_by_children.add(item);
 
             if (tok_.peek().type == TokenType::TK_COMMA) {
                 tok_.skip();
@@ -310,10 +323,11 @@ private:
         AstNode* ret = make_node(arena_, NodeType::NODE_RETURNING_CLAUSE);
         if (!ret) return nullptr;
 
+        ChildList ret_children(ret);
         while (true) {
             AstNode* expr = expr_parser_.parse();
             if (!expr) break;
-            ret->add_child(expr);
+            ret_children.add(expr);
 
             // Check for optional alias
             Token next = tok_.peek();
@@ -323,7 +337,7 @@ private:
                 AstNode* alias = make_node_from_token(arena_, NodeType::NODE_ALIAS, alias_name);
                 if (alias && alias_name.source.ptr != alias_name.text.ptr)
                     alias->flags |= FLAG_IDENT_DELIMITED;
-                ret->add_child(alias);
+                ret_children.add(alias);
             }
 
             if (tok_.peek().type == TokenType::TK_COMMA) {

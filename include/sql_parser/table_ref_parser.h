@@ -24,37 +24,84 @@ public:
     // Parse a FROM clause: table_ref [, table_ref | JOIN ...]*
     AstNode* parse_from_clause() {
         if constexpr (D == Dialect::PostgreSQL) return parse_pg_from();
-        AstNode* from = make_node(arena_, NodeType::NODE_FROM_CLAUSE);
-        if (!from) return nullptr;
+        return parse_mysql_table_list(NodeType::NODE_FROM_CLAUSE);
+    }
+
+    // A MySQL table reference list, kept flat: the first table reference,
+    // then a comma-separated table reference or a NODE_JOIN_CLAUSE (join
+    // operator, right operand, optional ON/USING) per entry. It is a FROM
+    // clause, the table list of a multi-table UPDATE or DELETE, or the
+    // contents of a parenthesized NODE_MYSQL_TABLE_GROUP.
+    //
+    // The right operand of a MySQL inner or outer join is itself a table
+    // reference, so a join can follow it before its own condition does:
+    // `a LEFT JOIN b JOIN c ON x ON y` is `a LEFT JOIN (b JOIN c ON x) ON y`.
+    // The list gives each ON/USING to the latest join that has none (`ON x`
+    // above); an ON/USING that finds every later join complete goes to the
+    // latest open join, the latest one without a condition that is not
+    // NATURAL and is not followed by a comma entry (commas bind looser than
+    // joins). Its right operand and every entry after it then become one
+    // unparenthesized NODE_MYSQL_TABLE_GROUP (flag 1), its first child.
+    // Without an open join the list ends at that ON/USING, as it did before,
+    // and so does it at `ON DUPLICATE` (INSERT ... SELECT). A NATURAL join
+    // that took a condition closes the earlier joins (see open_join). A list
+    // that holds a group must have complete joins (complete_nested_list).
+    AstNode* parse_mysql_table_list(NodeType type) {
+        AstNode* list = make_node(arena_, type);
+        if (!list) return nullptr;
 
         // First table reference
-        AstNode* table_ref = parse_table_reference(true);
-        if (table_ref) from->add_child(table_ref);
+        AstNode* last = parse_table_reference(true);
+        if (last) list->add_child(last);
 
-        // Additional table refs (comma join) or explicit JOINs
+        // Additional table refs (comma join), explicit JOINs, and the
+        // conditions of joins with a nested right operand.
+        ParseChainDepth<D> chain(tok_);
         while (true) {
             Token t = tok_.peek();
+            AstNode* entry = nullptr;
             if (t.type == TokenType::TK_COMMA) {
                 // Comma join: FROM t1, t2
                 tok_.skip();
-                AstNode* next_ref = parse_table_reference(true);
-                if (next_ref) from->add_child(next_ref);
-            } else if (is_join_start(t.type)) {
+                entry = parse_table_reference(true);
+                if (!entry) return expr_parser_.syntax_error();
+            } else if (is_join_start(t.type) || mysql_straight_join(t)) {
                 // Explicit JOIN
-                AstNode* join = parse_join(from->first_child);
-                if (join) {
-                    from->add_child(join);
-                }
+                entry = parse_join(list->first_child);
+                if (!entry) return expr_parser_.syntax_error();
+            } else if (t.type == TokenType::TK_ON || t.type == TokenType::TK_USING) {
+                AstNode* join = open_join(list);
+                if (!join || (t.type == TokenType::TK_ON && on_duplicate())) break;
+                AstNode* group = make_node(arena_, NodeType::NODE_MYSQL_TABLE_GROUP);
+                if (!group || !chain.add()) return expr_parser_.syntax_error();
+                group->flags = 1;
+                group->first_child = join->first_child;
+                group->first_child->next_sibling = join->next_sibling;
+                join->first_child = group;
+                join->next_sibling = nullptr;
+                if (!parse_join_condition(join) || !group->next_sibling)
+                    return expr_parser_.syntax_error();
+                last = join;
+                continue;
             } else {
                 break;
             }
+            if (last) last->next_sibling = entry;
+            else list->first_child = entry;
+            last = entry;
         }
 
-        return from;
+        const bool group = type == NodeType::NODE_MYSQL_TABLE_GROUP && list->first_child &&
+                           list->first_child->next_sibling;  // `(t)` stays `t`, as before
+        if ((group || holds_group(list)) && !complete_nested_list(list))
+            return expr_parser_.syntax_error();
+        return list;
     }
 
     // Parse a single table reference (simple name, qualified name, subquery)
     AstNode* parse_table_reference(bool from_context = false) {
+        ParseDepthGuard<D> depth(tok_);
+        if (!depth) return nullptr;
         Token t = tok_.peek();
 
         if constexpr (D == Dialect::MySQL) {
@@ -153,6 +200,22 @@ public:
                 } else parse_optional_alias(ref, from_context);
                 return ref;
             }
+            // MySQL `(t)`, `(t1, t2)`, `(t1 JOIN t2 ON ...)` and nested
+            // groups. A group of one entry is that entry, as before; any
+            // other is a NODE_MYSQL_TABLE_GROUP, whose source includes the
+            // parentheses. MySQL accepts no alias after either.
+            if constexpr (D == Dialect::MySQL) {
+                if (from_context) {
+                    AstNode* group = parse_mysql_table_list(NodeType::NODE_MYSQL_TABLE_GROUP);
+                    if (!group || !group->first_child || tok_.peek().type != TokenType::TK_RPAREN)
+                        return expr_parser_.syntax_error();
+                    const Token close = tok_.next_token();
+                    if (!group->first_child->next_sibling) return group->first_child;
+                    group->set_source({t.source.ptr,
+                        static_cast<uint32_t>(close.source.ptr + close.source.len - t.source.ptr)});
+                    return group;
+                }
+            }
             // Parenthesized table reference -- parse inner
             AstNode* inner = nullptr;
             if constexpr (D == Dialect::PostgreSQL) inner = parse_pg_joined();
@@ -212,11 +275,12 @@ public:
             qname->add_child(make_identifier(table_name));
             if constexpr (D == Dialect::PostgreSQL) {
                 name_parts = 2;
+                ChildList qname_children(qname);
                 while (tok_.peek().type == TokenType::TK_DOT) {
                     ++name_parts;
                     tok_.skip(); auto part = tok_.next_token();
                     if (!pg_column_label(part)) return expr_parser_.syntax_error();
-                    qname->add_child(make_identifier(part));
+                    qname_children.add(make_identifier(part));
                 }
             }
             ref->add_child(qname);
@@ -248,10 +312,11 @@ public:
                 func->add_child(name_node);
                 tok_.skip();
                 if (tok_.peek().type != TokenType::TK_RPAREN) {
+                    ChildList func_children(func);
                     while (true) {
                         AstNode* arg = expr_parser_.parse_argument(true);
                         if (!arg) return expr_parser_.syntax_error();
-                        func->add_child(arg);
+                        func_children.add(arg);
                         if (tok_.peek().type != TokenType::TK_COMMA) break;
                         tok_.skip();
                     }
@@ -280,10 +345,11 @@ public:
         parse_optional_alias(ref, from_context);
         if constexpr (D == Dialect::MySQL) {
             if (from_context) {
+                ChildList ref_children(ref);
                 while (mysql_index_hint_start(tok_.peek())) {
                     auto* hint = parse_mysql_index_hint();
                     if (!hint) return expr_parser_.syntax_error();
-                    ref->add_child(hint);
+                    ref_children.add(hint);
                 }
             }
         }
@@ -301,17 +367,21 @@ public:
 
     // Shared with single-table DELETE, whose PARTITION clause follows its alias.
     AstNode* parse_mysql_partition_selection() {
+        const auto start = tok_.peek().source;
         if (!take(TokenType::TK_PARTITION) || !take(TokenType::TK_LPAREN))
             return expr_parser_.syntax_error();
         auto* partition = make_node(arena_, NodeType::NODE_MYSQL_PARTITION_SELECTION);
-        if (!partition || !parse_mysql_name_list(partition, false)) return expr_parser_.syntax_error();
+        StringRef closing;
+        if (!partition || !parse_mysql_name_list(partition, false, &closing))
+            return expr_parser_.syntax_error();
+        partition->set_source({start.ptr, static_cast<std::uint32_t>(closing.ptr + closing.len - start.ptr)});
         return partition;
     }
 
     // Parse a JOIN clause
     AstNode* parse_join(AstNode* /* left_ref */) {
         AstNode* join = make_node(arena_, NodeType::NODE_JOIN_CLAUSE);
-        if (!join) return nullptr;
+        if (!join) return expr_parser_.syntax_error();
 
         // Consume join type tokens
         Token t = tok_.peek();
@@ -331,14 +401,14 @@ public:
             t = tok_.peek();
         }
 
-        // Every modifier sequence must end in JOIN.
-        if (t.type != TokenType::TK_JOIN) return expr_parser_.syntax_error();
-        if (t.type == TokenType::TK_JOIN) {
-            if (count == 8) return expr_parser_.syntax_error();
-            parts[count] = ExpressionParser<D>::canonical_keyword(t);
-            length += parts[count++].len;
-            tok_.skip();
-        }
+        // Every modifier sequence must end in JOIN. MySQL's STRAIGHT_JOIN is a
+        // complete join operator of its own and takes no modifiers.
+        const bool straight = mysql_straight_join(t);
+        if (count == 8 || (t.type != TokenType::TK_JOIN && (!straight || count)))
+            return expr_parser_.syntax_error();
+        parts[count] = straight ? StringRef{"STRAIGHT_JOIN", 13} : ExpressionParser<D>::canonical_keyword(t);
+        length += parts[count++].len;
+        tok_.skip();
 
         char* value = static_cast<char*>(arena_.allocate(length + count - 1));
         if (!value) return expr_parser_.syntax_error();
@@ -355,34 +425,39 @@ public:
         if (!right_ref) return expr_parser_.syntax_error();
         join->add_child(right_ref);
 
-        // Join condition: ON expr or USING (col_list)
+        if (!parse_join_condition(join)) return expr_parser_.syntax_error();
+        return join;
+    }
+
+    // Optional join condition: ON expr or USING (col_list), appended to join.
+    bool parse_join_condition(AstNode* join) {
         if (tok_.peek().type == TokenType::TK_ON) {
             tok_.skip();
             AstNode* on_expr = expr_parser_.parse();
-            if (!on_expr) return expr_parser_.syntax_error();
+            if (!on_expr) { expr_parser_.syntax_error(); return false; }
             join->add_child(on_expr);
         } else if (tok_.peek().type == TokenType::TK_USING) {
             tok_.skip();
-            if (tok_.peek().type != TokenType::TK_LPAREN) return expr_parser_.syntax_error();
+            if (tok_.peek().type != TokenType::TK_LPAREN) { expr_parser_.syntax_error(); return false; }
             tok_.skip();
             auto* using_list = make_node(arena_, NodeType::NODE_IDENTIFIER, StringRef{"USING", 5});
-            if (!using_list) return expr_parser_.syntax_error();
+            if (!using_list) { expr_parser_.syntax_error(); return false; }
+            ChildList using_list_children(using_list);
             while (true) {
                 Token col = tok_.next_token();
-                if (!mysql_identifier_token(col)) return expr_parser_.syntax_error();
+                if (!mysql_identifier_token(col)) { expr_parser_.syntax_error(); return false; }
                 auto* name = make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, col,
                     col.source.ptr != col.text.ptr ? FLAG_IDENT_DELIMITED : 0);
-                if (!name) return expr_parser_.syntax_error();
-                using_list->add_child(name);
+                if (!name) { expr_parser_.syntax_error(); return false; }
+                using_list_children.add(name);
                 if (tok_.peek().type != TokenType::TK_COMMA) break;
                 tok_.skip();
             }
-            if (tok_.peek().type != TokenType::TK_RPAREN) return expr_parser_.syntax_error();
+            if (tok_.peek().type != TokenType::TK_RPAREN) { expr_parser_.syntax_error(); return false; }
             tok_.skip();
             join->add_child(using_list);
         }
-
-        return join;
+        return true;
     }
 
     // Parse optional alias (AS name or implicit alias)
@@ -423,6 +498,7 @@ public:
                 tok_.skip();
                 bool typed = false, names_only = false;
                 bool function = parent->first_child && parent->first_child->type == NodeType::NODE_FUNCTION_CALL;
+                ChildList alias_children(alias);
                 while (true) {
                     Token column = tok_.peek();
                     if (!pg_column_name(column)) { expr_parser_.syntax_error(); return; }
@@ -436,10 +512,10 @@ public:
                         if (!definition) { expr_parser_.syntax_error(); return; }
                         definition->add_child(name);
                         definition->add_child(make_node(arena_, NodeType::NODE_TYPE_NAME, type));
-                        alias->add_child(definition); typed = true;
+                        alias_children.add(definition); typed = true;
                     } else {
                         if (typed || alias->value().empty()) { expr_parser_.syntax_error(); return; }
-                        names_only = true; alias->add_child(name);
+                        names_only = true; alias_children.add(name);
                     }
                     if (tok_.peek().type != TokenType::TK_COMMA) break;
                     tok_.skip();
@@ -456,6 +532,11 @@ public:
                type == TokenType::TK_LEFT || type == TokenType::TK_RIGHT ||
                type == TokenType::TK_FULL || type == TokenType::TK_OUTER ||
                type == TokenType::TK_CROSS || type == TokenType::TK_NATURAL;
+    }
+
+    // MySQL `t1 STRAIGHT_JOIN t2`: an inner join that reads t1 first.
+    static bool mysql_straight_join(const Token& token) {
+        return D == Dialect::MySQL && ExpressionParser<D>::keyword(token, "STRAIGHT_JOIN");
     }
 
     static bool starts_json_format(Tokenizer<D> tokenizer) {
@@ -539,28 +620,99 @@ public:
     }
 
 private:
+    // The join an ON/USING after a complete join belongs to (see
+    // parse_mysql_table_list), or nullptr.
+    static AstNode* open_join(AstNode* list) {
+        AstNode* open = nullptr;
+        for (AstNode* entry = list->first_child ? list->first_child->next_sibling : nullptr; entry;
+             entry = entry->next_sibling) {
+            // A comma entry closes every earlier join. So does a NATURAL join
+            // that took a condition: MySQL gives that condition to an
+            // earlier join (`a LEFT JOIN b NATURAL JOIN c ON x` is
+            // `a LEFT JOIN (b NATURAL JOIN c) ON x`), a reading this flat
+            // list does not hold, so such a list is not nested further.
+            if (entry->type != NodeType::NODE_JOIN_CLAUSE ||
+                (natural_join(entry) && entry->first_child && entry->first_child->next_sibling))
+                open = nullptr;
+            else if (entry->first_child && !entry->first_child->next_sibling &&
+                     !natural_join(entry)) open = entry;
+        }
+        return open;
+    }
+
+    static bool natural_join(const AstNode* join) {
+        const StringRef type = join->value();  // canonical spelling
+        return type.len >= 7 && std::memcmp(type.ptr, "NATURAL", 7) == 0;
+    }
+
+    // The joins of a list that holds a group (written or from nesting) must
+    // be complete as MySQL requires: a LEFT/RIGHT join has a condition and a
+    // NATURAL join has none. DUAL is no table reference there. Lists without
+    // groups keep the reading they always had.
+    static bool complete_nested_list(const AstNode* list) {
+        for (const AstNode* entry = list->first_child; entry; entry = entry->next_sibling) {
+            const AstNode* table = entry;
+            if (entry->type == NodeType::NODE_JOIN_CLAUSE) {
+                table = entry->first_child;
+                if (!table) return false;
+                const bool condition = table->next_sibling != nullptr;
+                const StringRef type = entry->value();
+                const bool outer = (type.len >= 4 && std::memcmp(type.ptr, "LEFT", 4) == 0) ||
+                                   (type.len >= 5 && std::memcmp(type.ptr, "RIGHT", 5) == 0);
+                if (natural_join(entry) ? condition : (outer && !condition)) return false;
+            }
+            if (table->type == NodeType::NODE_MYSQL_TABLE_GROUP) {
+                if ((table->flags & 1) && !complete_nested_list(table)) return false;
+            } else if (dual(table)) return false;
+        }
+        return true;
+    }
+
+    static bool dual(const AstNode* ref) {
+        const AstNode* name = ref->type == NodeType::NODE_TABLE_REF ? ref->first_child : nullptr;
+        return name && name->type == NodeType::NODE_IDENTIFIER && !(name->flags & FLAG_IDENT_DELIMITED) &&
+               name->value().equals_ci("DUAL", 4);
+    }
+
+    static bool holds_group(const AstNode* list) {
+        for (const AstNode* entry = list->first_child; entry; entry = entry->next_sibling) {
+            const AstNode* table = entry->type == NodeType::NODE_JOIN_CLAUSE ? entry->first_child : entry;
+            if (table && table->type == NodeType::NODE_MYSQL_TABLE_GROUP) return true;
+        }
+        return false;
+    }
+
+    bool on_duplicate() const {
+        auto look = tok_;
+        look.skip();
+        return ExpressionParser<D>::keyword(look.peek(), "DUPLICATE");
+    }
+
     static bool mysql_index_hint_start(const Token& token) {
         return ExpressionParser<D>::keyword(token, "USE") ||
             ExpressionParser<D>::keyword(token, "FORCE") || ExpressionParser<D>::keyword(token, "IGNORE");
     }
 
-    bool parse_mysql_name_list(AstNode* parent, bool allow_empty) {
+    bool parse_mysql_name_list(AstNode* parent, bool allow_empty, StringRef* closing = nullptr) {
         if (tok_.peek().type == TokenType::TK_RPAREN) {
             if (!allow_empty) return false;
-            tok_.skip();
-            return true;
+        } else {
+            ChildList parent_children(parent);
+            do {
+                Token name = tok_.next_token();
+                if (!mysql_identifier_token(name) &&
+                    !(parent->type == NodeType::NODE_MYSQL_INDEX_HINT && ExpressionParser<D>::keyword(name, "PRIMARY")))
+                    return false;
+                auto* item = make_identifier(name);
+                if (!item) return false;
+                parent_children.add(item);
+                if (!take(TokenType::TK_COMMA)) break;
+            } while (true);
         }
-        do {
-            Token name = tok_.next_token();
-            if (!mysql_identifier_token(name) &&
-                !(parent->type == NodeType::NODE_MYSQL_INDEX_HINT && ExpressionParser<D>::keyword(name, "PRIMARY")))
-                return false;
-            auto* item = make_identifier(name);
-            if (!item) return false;
-            parent->add_child(item);
-            if (!take(TokenType::TK_COMMA)) break;
-        } while (true);
-        return take(TokenType::TK_RPAREN);
+        const auto end = tok_.peek();
+        if (!take(TokenType::TK_RPAREN)) return false;
+        if (closing) *closing = end.source;
+        return true;
     }
 
     bool parse_mysql_derived_alias(AstNode* ref) {
@@ -600,10 +752,11 @@ private:
     AstNode* parse_pg_from() {
         auto* from = make_node(arena_, NodeType::NODE_FROM_CLAUSE);
         if (!from) return expr_parser_.syntax_error();
+        ChildList from_children(from);
         while (true) {
             auto* item = parse_pg_joined();
             if (!item) return expr_parser_.syntax_error();
-            from->add_child(item);
+            from_children.add(item);
             if (!take(TokenType::TK_COMMA)) break;
         }
         // Preserve the execution engine's established representation for a
@@ -614,31 +767,51 @@ private:
         }
         return from;
     }
+    // A join chain over table references, without USING aliases. Iterative:
+    // the chain is as long as the statement makes it.
     static bool flattenable(const AstNode* node) {
-        if (node->type == NodeType::NODE_TABLE_REF) return true;
-        if (node->type != NodeType::NODE_PG_JOIN_TREE) return false;
-        const auto* left = node->first_child;
-        const auto* right = left->next_sibling;
-        const auto* qual = right->next_sibling;
-        return right->type == NodeType::NODE_TABLE_REF && flattenable(left) &&
-            (!qual || qual->type != NodeType::NODE_PG_JOIN_USING || qual->value().empty());
-    }
-    static void flatten_join(AstNode* from, AstNode* node) {
-        if (node->type == NodeType::NODE_TABLE_REF) { from->add_child(node); return; }
-        auto* left = node->first_child;
-        auto* right = left->next_sibling;
-        left->next_sibling = nullptr;
-        flatten_join(from, left);
-        node->type = NodeType::NODE_JOIN_CLAUSE; node->first_child = right;
-        if (right->next_sibling && right->next_sibling->type == NodeType::NODE_PG_JOIN_USING) {
-            auto* qual = right->next_sibling; qual->type = NodeType::NODE_IDENTIFIER;
-            qual->value_ptr = "USING"; qual->value_len = 5;
+        for (; node->type == NodeType::NODE_PG_JOIN_TREE; node = node->first_child) {
+            const auto* right = node->first_child->next_sibling;
+            const auto* qual = right->next_sibling;
+            if (right->type != NodeType::NODE_TABLE_REF ||
+                (qual && qual->type == NodeType::NODE_PG_JOIN_USING && !qual->value().empty())) return false;
         }
-        from->add_child(node);
+        return node->type == NodeType::NODE_TABLE_REF;
+    }
+    // Appends the chain's table and then its joins, innermost first. The
+    // spine is threaded through next_sibling in reverse instead of recursing.
+    static void flatten_join(AstNode* from, AstNode* node) {
+        AstNode* joins = nullptr;  // innermost join first
+        while (node->type == NodeType::NODE_PG_JOIN_TREE) {
+            auto* left = node->first_child;
+            auto* right = left->next_sibling;
+            left->next_sibling = nullptr;
+            node->type = NodeType::NODE_JOIN_CLAUSE; node->first_child = right;
+            if (right->next_sibling && right->next_sibling->type == NodeType::NODE_PG_JOIN_USING) {
+                auto* qual = right->next_sibling; qual->type = NodeType::NODE_IDENTIFIER;
+                qual->value_ptr = "USING"; qual->value_len = 5;
+            }
+            node->next_sibling = joins;
+            joins = node;
+            node = left;
+        }
+        ChildList children(from);
+        children.add(node);
+        while (joins) {
+            AstNode* next = joins->next_sibling;
+            joins->next_sibling = nullptr;
+            children.add(joins);
+            joins = next;
+        }
     }
     AstNode* parse_pg_joined() {
+        ParseDepthGuard<D> depth(tok_);
+        if (!depth) return nullptr;
         auto* left = parse_table_reference(true);
         if (!left) return expr_parser_.syntax_error();
+        // The join tree grows left-deep without recursion. A chain over table
+        // references is flattened (parse_pg_from); any other tree deeper than
+        // kMaxAstDepth is refused after the parse.
         while (is_join_start(tok_.peek().type)) {
             Token start = tok_.peek();
             bool natural = take(TokenType::TK_NATURAL);
@@ -661,10 +834,11 @@ private:
                     if (!take(TokenType::TK_LPAREN)) return expr_parser_.syntax_error();
                     qual = make_node(arena_, NodeType::NODE_PG_JOIN_USING);
                     if (!qual) return expr_parser_.syntax_error();
+                    ChildList qual_children(qual);
                     do {
                         auto col = tok_.next_token();
                         if (!pg_column_name(col)) return expr_parser_.syntax_error();
-                        qual->add_child(make_identifier(col));
+                        qual_children.add(make_identifier(col));
                     } while (take(TokenType::TK_COMMA));
                     if (!take(TokenType::TK_RPAREN)) return expr_parser_.syntax_error();
                     if (take(TokenType::TK_AS)) {
@@ -694,16 +868,18 @@ private:
         if (!(qualified ? pg_column_name(token) : pg_type_function_name(token)))
             return expr_parser_.syntax_error();
         name->add_child(make_identifier(token));
+        ChildList name_children(name);
         while (take(TokenType::TK_DOT)) {
             token = tok_.next_token();
             if (!pg_column_label(token)) return expr_parser_.syntax_error();
-            name->add_child(make_identifier(token));
+            name_children.add(make_identifier(token));
         }
         if (!take(TokenType::TK_LPAREN)) return expr_parser_.syntax_error();
+        ChildList args_children(args);
         do {
             auto* arg = expr_parser_.parse_complete();
             if (!arg || arg->type == NodeType::NODE_ASTERISK) return expr_parser_.syntax_error();
-            args->add_child(arg);
+            args_children.add(arg);
         } while (take(TokenType::TK_COMMA));
         if (!take(TokenType::TK_RPAREN)) return expr_parser_.syntax_error();
         node->add_child(name); node->add_child(args);
@@ -722,6 +898,7 @@ private:
         auto* ref = make_node(arena_, NodeType::NODE_TABLE_REF);
         auto* rows = make_node(arena_, NodeType::NODE_PG_ROWS_FROM);
         if (!ref || !rows) return expr_parser_.syntax_error();
+        ChildList rows_children(rows);
         do {
             auto* item = parse_table_reference(true);
             if (!item || item->type != NodeType::NODE_TABLE_REF || !item->first_child ||
@@ -729,7 +906,7 @@ private:
             auto* alias = item->first_child->next_sibling;
             if (alias && (alias->type != NodeType::NODE_ALIAS || !alias->value().empty()))
                 return expr_parser_.syntax_error();
-            rows->add_child(item);
+            rows_children.add(item);
         } while (take(TokenType::TK_COMMA));
         if (!take(TokenType::TK_RPAREN)) return expr_parser_.syntax_error();
         ref->add_child(rows);

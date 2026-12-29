@@ -79,7 +79,9 @@ TEST(PgDmlExtensions, ExhaustedArenasFailWithoutCrashingOrDroppingSyntax) {
         }
         std::string large = "UPDATE t SET a=1";
         for (int i = 1; i < 10000; ++i) large += ",a=1";
-        Parser<Dialect::PostgreSQL> parser;
+        ParserConfig config;
+        config.arena_max_size = 1048576;  // too small for the statement
+        Parser<Dialect::PostgreSQL> parser(config);
         auto result = parser.parse(large.data(), large.size());
         if (result.status == ParseResult::OK) std::exit(6);
         std::exit(0);

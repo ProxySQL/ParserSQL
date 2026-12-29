@@ -654,22 +654,35 @@ static void handle_connection(int client_fd, uint32_t conn_id, const ServerConte
                     break;
                 }
 
-                if (is_query_statement(pr.stmt_type)) {
-                    // Execute as query
-                    ResultSet rs = session.execute_query(sql.c_str(), sql.size());
-                    if (!send_result_set(conn, rs)) goto done;
-                } else {
-                    // Execute as DML/DDL/transaction
-                    DmlResult dr = session.execute_statement(sql.c_str(), sql.size());
-                    if (dr.success) {
-                        if (!send_ok(conn, dr.affected_rows, dr.last_insert_id))
-                            goto done;
+                // The engine reports a statement it cannot run (parse,
+                // support, depth, out-of-range, memory) by throwing: answer
+                // with an error packet, never let it end the process.
+                bool sent = true;
+                try {
+                    if (is_query_statement(pr.stmt_type)) {
+                        // Execute as query
+                        ResultSet rs = session.execute_query(sql.c_str(), sql.size());
+                        sent = send_result_set(conn, rs);
                     } else {
-                        if (!send_error(conn, 1064, "42000",
-                                        dr.error_message.empty() ? "Query failed" : dr.error_message))
-                            goto done;
+                        // Execute as DML/DDL/transaction
+                        DmlResult dr = session.execute_statement(sql.c_str(), sql.size());
+                        if (dr.success) {
+                            sent = send_ok(conn, dr.affected_rows, dr.last_insert_id);
+                        } else {
+                            sent = send_error(conn, 1064, "42000",
+                                              dr.error_message.empty() ? "Query failed" : dr.error_message);
+                        }
                     }
+                } catch (const sql_parser::ArenaExhausted& e) {
+                    sent = send_error(conn, 1041, "HY000", e.what());  // ER_OUT_OF_RESOURCES
+                } catch (const std::exception& e) {
+                    const std::string message = e.what();
+                    if (message.find("out of range") != std::string::npos)
+                        sent = send_error(conn, 1690, "22003", message);  // ER_DATA_OUT_OF_RANGE
+                    else
+                        sent = send_error(conn, 1064, "42000", message);
                 }
+                if (!sent) goto done;
                 break;
             }
 

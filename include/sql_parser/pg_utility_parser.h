@@ -17,7 +17,7 @@ public:
 
     static bool word(const Token& token, std::string_view value) {
         if (token.type == TokenType::TK_STRING || token.type == TokenType::TK_EOF ||
-            (token.source.len && token.source.ptr[0] == '"')) return false;
+            (token.type == TokenType::TK_IDENTIFIER && token.source.ptr != token.text.ptr)) return false;
         return token.text.equals_ci(value.data(), static_cast<uint32_t>(value.size()));
     }
 
@@ -141,7 +141,28 @@ public:
                 tok_.skip();
             } while (true);
             require(TokenType::TK_RPAREN);
-        } else if (with) fail();
+        } else {
+            bool legacy = false;
+            for (;;) {
+                if (word(tok_.peek(), "CSV") || word(tok_.peek(), "BINARY")) {
+                    const bool csv = word(tok_.peek(), "CSV");
+                    tok_.skip();
+                    AstNode* format = node(NodeType::NODE_COPY_OPTION, "FORMAT");
+                    append(format, node(NodeType::NODE_IDENTIFIER, csv ? "csv" : "binary"));
+                    append(root, format);
+                } else if (take("HEADER")) {
+                    append(root, node(NodeType::NODE_COPY_OPTION, "HEADER"));
+                } else if (word(tok_.peek(), "DELIMITER") || word(tok_.peek(), "NULL")) {
+                    const bool delimiter = word(tok_.peek(), "DELIMITER");
+                    tok_.skip();take("AS");
+                    AstNode* option = node(NodeType::NODE_COPY_OPTION, delimiter ? "DELIMITER" : "NULL");
+                    append(option, string_value());append(root, option);
+                } else break;
+                legacy = true;
+                if (failed_) break;
+            }
+            if (with && !legacy) fail();
+        }
         if (take("WHERE")) {
             if (!from) fail();
             ExpressionParser<Dialect::PostgreSQL> expr(tok_, arena_, true);
@@ -158,6 +179,7 @@ public:
 private:
     Tokenizer<Dialect::PostgreSQL>& tok_;
     Arena& arena_;
+    ChildAppendIndex appends_;
     bool failed_ = false;
 
     static AstNode* parse_strict_subquery(Tokenizer<Dialect::PostgreSQL>& tok, Arena& arena) {
@@ -183,13 +205,14 @@ private:
     AstNode* token_node(NodeType type, Token token) {
         AstNode* n = make_node_from_token(arena_, type, token);
         if (!n) fail();
-        else if (type == NodeType::NODE_IDENTIFIER && token.source.len && token.source.ptr[0] == '"')
+        else if (type == NodeType::NODE_IDENTIFIER && token.type == TokenType::TK_IDENTIFIER &&
+                 token.source.ptr != token.text.ptr)
             n->flags |= FLAG_IDENT_DELIMITED;
         return n;
     }
     void append(AstNode* parent, AstNode* child) {
         if (!parent || !child) { fail(); return; }
-        parent->add_child(child);
+        appends_.append(arena_, parent, child);  // constant time (column and option lists)
     }
     AstNode* string_value() {
         Token value = tok_.peek();

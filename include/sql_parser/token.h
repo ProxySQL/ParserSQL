@@ -139,6 +139,9 @@ enum class TokenType : uint16_t {
     TK_MYSQL_OPTIMIZER_HINT, // complete comment in a native hint position
     TK_MYSQL_NULL_SAFE_EQUAL,
     TK_MYSQL_LOGICAL_AND,
+    // PostgreSQL U&'...' string constant, with its optional UESCAPE clause in
+    // the source span. text is the undecoded body between the quotes.
+    TK_UNICODE_STRING,
 };
 
 struct Token {

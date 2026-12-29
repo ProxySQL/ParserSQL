@@ -42,10 +42,11 @@ private:
             tok_.skip();
             AstNode* names_node = parse_set_names();
             if (names_node) root->add_child(names_node);
+            ChildList root_children(root);
             while (tok_.peek().type == TokenType::TK_COMMA) {
                 tok_.skip();
                 AstNode* next_assign = parse_comma_item();
-                if (next_assign) root->add_child(next_assign);
+                if (next_assign) root_children.add(next_assign);
             }
             if (!root->first_child) return nullptr;
             return root;
@@ -59,10 +60,11 @@ private:
             }
             AstNode* charset_node = parse_set_charset();
             if (charset_node) root->add_child(charset_node);
+            ChildList root_children(root);
             while (tok_.peek().type == TokenType::TK_COMMA) {
                 tok_.skip();
                 AstNode* next_assign = parse_comma_item();
-                if (next_assign) root->add_child(next_assign);
+                if (next_assign) root_children.add(next_assign);
             }
             if (!root->first_child) return nullptr;
             return root;
@@ -71,10 +73,11 @@ private:
             tok_.skip();
             AstNode* charset_node = parse_set_charset();
             if (charset_node) root->add_child(charset_node);
+            ChildList root_children(root);
             while (tok_.peek().type == TokenType::TK_COMMA) {
                 tok_.skip();
                 AstNode* next_assign = parse_comma_item();
-                if (next_assign) root->add_child(next_assign);
+                if (next_assign) root_children.add(next_assign);
             }
             if (!root->first_child) return nullptr;
             return root;
@@ -137,6 +140,16 @@ private:
                         root->add_child(node);
                         return root;
                     }
+                    // SET SESSION ROLE ...: SESSION is the default scope, so
+                    // this is SET ROLE and gets the same node.
+                    if (after.type == TokenType::TK_IDENTIFIER &&
+                        after.text.equals_ci("ROLE", 4)) {
+                        tok_.skip();
+                        AstNode* node = parse_pg_set_role_value_(/*local=*/false, Token{});
+                        if (!node) return nullptr;
+                        root->add_child(node);
+                        return root;
+                    }
                 }
             }
             // Not TRANSACTION -- it's SET <scope> var = expr
@@ -146,10 +159,11 @@ private:
                 if (!parse_pg_value_list_(assignment)) return nullptr;
             } else {
                 // Parse remaining comma-separated assignments
+                ChildList root_children(root);
                 while (tok_.peek().type == TokenType::TK_COMMA) {
                     tok_.skip();
                     AstNode* next_assign = parse_comma_item();
-                    if (next_assign) root->add_child(next_assign);
+                    if (next_assign) root_children.add(next_assign);
                 }
             }
             if (!root->first_child) return nullptr;
@@ -189,11 +203,12 @@ private:
                         StringRef{"ALL", 3}));
                 } else {
                     // name[, name, ...] -- read identifiers separated by commas
+                    ChildList node_children(node);
                     while (true) {
                         Token name = tok_.peek();
                         if (name.type != TokenType::TK_IDENTIFIER) break;
                         tok_.skip();
-                        node->add_child(make_identifier_(name));
+                        node_children.add(make_identifier_(name));
                         if (tok_.peek().type != TokenType::TK_COMMA) break;
                         tok_.skip();
                     }
@@ -250,6 +265,13 @@ private:
                 target->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER,
                     StringRef{"seed", 4}));
                 assignment->add_child(target);
+                // SET SEED { TO | = } value, like any other setting.
+                const Token op = tok_.peek();
+                if (op.type != TokenType::TK_TO && op.type != TokenType::TK_EQUAL) {
+                    tok_.flag_error_at(op.source);
+                    return nullptr;
+                }
+                tok_.skip();
                 AstNode* rhs = expr_parser_.parse();
                 if (!rhs) return nullptr;
                 assignment->add_child(rhs);
@@ -282,31 +304,21 @@ private:
                         rhs_tok.type == TokenType::TK_LOCAL) {
                         tok_.skip();
                         assignment->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, rhs_tok.text));
-                    } else if (rhs_tok.type == TokenType::TK_IDENTIFIER &&
-                               rhs_tok.text.equals_ci("INTERVAL", 8)) {
-                        // SET TIME ZONE INTERVAL '<value>' <UNIT> -- the
-                        // INTERVAL keyword + string + unit is a single
-                        // PG interval literal. ExpressionParser doesn't
-                        // model this so it would drop everything after
-                        // INTERVAL. Capture the source bytes spanning
-                        // the whole literal and emit a single
-                        // LITERAL_STRING value so consumers can
-                        // re-emit it intact.
-                        Token start = tok_.next_token();  // INTERVAL
-                        Token val = tok_.next_token();    // '1'
-                        Token unit = tok_.next_token();   // HOUR
-                        if (val.type != TokenType::TK_STRING ||
-                            unit.type != TokenType::TK_IDENTIFIER) {
-                            return nullptr;
-                        }
-                        const char* span_end = unit.text.ptr + unit.text.len;
-                        StringRef whole{start.text.ptr,
-                            static_cast<uint32_t>(span_end - start.text.ptr)};
-                        assignment->add_child(make_node(arena_,
-                            NodeType::NODE_LITERAL_STRING, whole));
                     } else {
+                        // The native interval expression retains its amount,
+                        // precision and complete validated field qualifier.
                         AstNode* rhs = expr_parser_.parse();
                         if (!rhs) return nullptr;
+                        if (rhs->type == NodeType::NODE_PG_INTERVAL && rhs->first_child) {
+                            // Keep the original RHS span alongside typed amount
+                            // and qualifier children; value remains the INTERVAL
+                            // prefix used by the ordinary expression emitter.
+                            const AstNode* amount = rhs->first_child;
+                            const StringRef tail = amount->next_sibling
+                                ? amount->next_sibling->value() : amount->source();
+                            rhs->set_source({rhs_tok.source.ptr, static_cast<uint32_t>(
+                                tail.ptr + tail.len - rhs_tok.source.ptr)});
+                        }
                         assignment->add_child(rhs);
                     }
                     root->add_child(assignment);
@@ -323,11 +335,12 @@ private:
         if constexpr (D == Dialect::PostgreSQL) {
             if (!parse_pg_value_list_(assignment)) return nullptr;
         } else {
+            ChildList root_children(root);
             while (tok_.peek().type == TokenType::TK_COMMA) {
                 Token comma = tok_.next_token();
                 AstNode* next_assign = parse_comma_item();
                 if (next_assign) {
-                    root->add_child(next_assign);
+                    root_children.add(next_assign);
                 } else {
                     tok_.flag_error_at(comma.source);
                     break;
@@ -371,6 +384,7 @@ private:
     // VAR_ASSIGNMENT node, alongside the first RHS expression.
     // Returns false when the statement must be rejected.
     bool parse_pg_value_list_(AstNode* assignment) {
+        ChildList assignment_children(assignment);
         while (assignment && tok_.peek().type == TokenType::TK_COMMA) {
             tok_.skip();
             AstNode* extra_val = parse_setting_value();
@@ -378,7 +392,7 @@ private:
                 if (tok_.has_error()) return false;
                 break;
             }
-            assignment->add_child(extra_val);
+            assignment_children.add(extra_val);
         }
         return true;
     }
@@ -413,6 +427,13 @@ private:
 
     AstNode* parse_setting_value() {
         const Token start = tok_.peek();
+        if constexpr (D == Dialect::PostgreSQL) {
+            // var_value takes ON, a reserved keyword, like TRUE and FALSE.
+            if (start.type == TokenType::TK_ON) {
+                tok_.skip();
+                return make_node_from_token(arena_, NodeType::NODE_COLUMN_REF, start);
+            }
+        }
         AstNode* value = expr_parser_.parse();
         if (!value) return nullptr;
         if constexpr (D == Dialect::PostgreSQL) {
@@ -624,6 +645,7 @@ private:
 
         bool have_isolation = false;
         bool have_access = false;
+        ChildList node_children(node);
         while (true) {
             Token first = tok_.peek();
             Token last = first;
@@ -671,7 +693,7 @@ private:
 
             AstNode* option = make_option_(mode, first, last);
             if (!option) return fail_set_transaction_(first);
-            node->add_child(option);
+            node_children.add(option);
 
             Token sep = tok_.peek();
             if (sep.type == TokenType::TK_COMMA) {
@@ -732,7 +754,8 @@ private:
     // Identifier node that keeps PostgreSQL "quoted" spelling for emission.
     AstNode* make_identifier_(const Token& tok) {
         AstNode* n = make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, tok);
-        if (n && tok.source.len && tok.source.ptr[0] == '"') n->flags |= FLAG_IDENT_DELIMITED;
+        if (n && tok.type == TokenType::TK_IDENTIFIER && tok.source.ptr != tok.text.ptr)
+            n->flags |= FLAG_IDENT_DELIMITED;
         return n;
     }
 
@@ -849,6 +872,11 @@ private:
                 tok_.skip();
                 has_assignment_operator = true;
             }
+        }
+        // PostgreSQL: SET name { TO | = } value.
+        if (D == Dialect::PostgreSQL && (!has_assignment_operator || eq.type == TokenType::TK_COLON_EQUAL)) {
+            tok_.flag_error_at(eq.source);
+            return nullptr;
         }
         if (user_variable_target && !has_assignment_operator) {
             tok_.flag_error_at(eq.source);

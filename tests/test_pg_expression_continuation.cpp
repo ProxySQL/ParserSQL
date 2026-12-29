@@ -51,6 +51,66 @@ TEST(PgExpressionContinuation, ArraySlicesKeepOptionalBoundsAndDimensions) {
          "SELECT a[*:2]", "SELECT a[1:*]", "SELECT a[:+]", "SELECT a[1"}) rejects_continuation(sql);
 }
 
+TEST(PgExpressionContinuation, NestedArrayConstructorsRoundTrip) {
+    for (const char* sql : {
+            "SELECT ARRAY[[3, NULL], [7, 9]]::integer[]",
+            "SELECT (ARRAY[[[4]], [[8]]])[1][1][1]",
+            "SELECT ARRAY[[], []]::integer[]",
+            "SELECT ARRAY[[2], [4, 6]]",
+            "SELECT ARRAY[ARRAY[5], ARRAY[10]]",
+            "SELECT ARRAY[[1 + 2], [4 * 5]]"})
+        accepts_continuation(sql, false);
+
+    const char* sql = "SELECT ARRAY[[2, 4], [6, 8]]";
+    Parser<Dialect::PostgreSQL> parser;
+    const auto parsed = parser.parse(sql, std::strlen(sql));
+    ASSERT_EQ(parsed.status, ParseResult::OK);
+    ASSERT_TRUE(parsed.full_input);
+    ASSERT_NE(parsed.ast, nullptr);
+    const auto* items = parsed.ast->first_child;
+    ASSERT_NE(items, nullptr);
+    const auto* item = items->first_child;
+    ASSERT_NE(item, nullptr);
+    const auto* array = item->first_child;
+    ASSERT_NE(array, nullptr);
+    ASSERT_EQ(array->type, NodeType::NODE_ARRAY_CONSTRUCTOR);
+    const auto* first = array->first_child;
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->type, NodeType::NODE_ARRAY_CONSTRUCTOR);
+    ASSERT_NE(first->first_child, nullptr);
+    EXPECT_TRUE(first->first_child->value().equals_ci("2", 1));
+    const auto* second = first->next_sibling;
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->type, NodeType::NODE_ARRAY_CONSTRUCTOR);
+    ASSERT_NE(second->first_child, nullptr);
+    EXPECT_TRUE(second->first_child->value().equals_ci("6", 1));
+    EXPECT_EQ(second->next_sibling, nullptr);
+    Emitter<Dialect::PostgreSQL> emitter(parser.arena());
+    emitter.emit(parsed.ast);
+    const auto emitted = emitter.result();
+    EXPECT_EQ(std::string(emitted.ptr, emitted.len), "SELECT ARRAY[ARRAY[2, 4], ARRAY[6, 8]]");
+}
+
+TEST(PgExpressionContinuation, NestedArrayConstructorsRejectMalformedLists) {
+    for (const char* sql : {
+            "SELECT [2, 4]", "SELECT ARRAY[[2], 4]", "SELECT ARRAY[2, [4]]",
+            "SELECT ARRAY[[2],]", "SELECT ARRAY[[2,], [4]]", "SELECT ARRAY[[2], [4]",
+            "SELECT ARRAY[[2][1], [4]]"})
+        rejects_continuation(sql);
+    const auto too_deep = "SELECT ARRAY" + std::string(256, '[') + "1" + std::string(256, ']');
+    rejects_continuation(too_deep.c_str());
+}
+
+TEST(PgExpressionContinuation, OutermostArrayBracketTakesNoExtraDepth) {
+    // An element nested as deep as before nested lists were accepted still
+    // parses: only the inner bracket lists count against the depth limit.
+    const auto deepest = "SELECT ARRAY[" + std::string(124, '(') + "1" + std::string(124, ')') + "]";
+    Parser<Dialect::PostgreSQL> parser;
+    const auto parsed = parser.parse(deepest.data(), deepest.size());
+    EXPECT_EQ(parsed.status, ParseResult::OK);
+    EXPECT_TRUE(parsed.full_input);
+}
+
 TEST(PgExpressionContinuation, QualifiedFieldsAndOperatorsRequireCompleteOperands) {
     for (const char* sql : {"SELECT * FROM a LEFT JOIN (b JOIN c USING(x)) ON a.x = b.",
          "SELECT * FROM t ORDER BY x > DESC", "SELECT * FROM t TABLESAMPLE f(5 . 5)",

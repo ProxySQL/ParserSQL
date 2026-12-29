@@ -25,8 +25,13 @@ AstNode* parse_subquery_select(Tokenizer<D>& tok, Arena& arena);
 
 // WITH was consumed by the caller. MySQL query bodies share the strict
 // compound parser. Only a top-level WITH may end in UPDATE or DELETE.
+// COUNT(DISTINCT) opt-in is scoped to this WITH's main query, not its bodies.
 inline AstNode* parse_mysql_with(Tokenizer<Dialect::MySQL>& tok, Arena& arena,
-                                  bool allow_dml = false) {
+                                  bool allow_dml = false,
+                                  bool allow_mysql_count_distinct = false,
+                                  bool allow_mysql_expanded_distinct = false) {
+    ParseDepthGuard<Dialect::MySQL> depth(tok);
+    if (!depth) return nullptr;
     using Expr = ExpressionParser<Dialect::MySQL>;
     Expr error(tok, arena);
     auto* cte = make_node(arena, NodeType::NODE_CTE);
@@ -38,6 +43,7 @@ inline AstNode* parse_mysql_with(Tokenizer<Dialect::MySQL>& tok, Arena& arena,
         if (tok.peek().type != type) return false;
         tok.skip(); return true;
     };
+    ChildList cte_children(cte);
     do {
         Token name = tok.next_token();
         if (!mysql_identifier_token(name)) return error.syntax_error();
@@ -48,13 +54,14 @@ inline AstNode* parse_mysql_with(Tokenizer<Dialect::MySQL>& tok, Arena& arena,
         if (take(TokenType::TK_LPAREN)) {
             columns = make_node(arena, NodeType::NODE_CTE_COLUMNS);
             if (!columns) return error.syntax_error();
+            ChildList columns_children(columns);
             do {
                 Token column = tok.next_token();
                 if (!mysql_identifier_token(column)) return error.syntax_error();
                 auto* item = make_node_from_token(arena, NodeType::NODE_IDENTIFIER, column,
                     column.source.ptr != column.text.ptr ? FLAG_IDENT_DELIMITED : 0);
                 if (!item) return error.syntax_error();
-                columns->add_child(item);
+                columns_children.add(item);
             } while (take(TokenType::TK_COMMA));
             if (!take(TokenType::TK_RPAREN)) return error.syntax_error();
         }
@@ -63,7 +70,7 @@ inline AstNode* parse_mysql_with(Tokenizer<Dialect::MySQL>& tok, Arena& arena,
         if (!body || !take(TokenType::TK_RPAREN)) return error.syntax_error();
         definition->add_child(body);
         if (columns) definition->add_child(columns);
-        cte->add_child(definition);
+        cte_children.add(definition);
     } while (take(TokenType::TK_COMMA));
     // A second WITH at the same level is not a query expression body.
     if (tok.peek().type == TokenType::TK_WITH) return error.syntax_error();
@@ -76,6 +83,10 @@ inline AstNode* parse_mysql_with(Tokenizer<Dialect::MySQL>& tok, Arena& arena,
         DeleteParser<Dialect::MySQL> remove(tok, arena);
         remove.set_subquery_callback(&parse_subquery_select<Dialect::MySQL>);
         query = remove.parse();
+    } else if (allow_mysql_count_distinct || allow_mysql_expanded_distinct) {
+        CompoundQueryParser<Dialect::MySQL> main(tok, arena, true, allow_mysql_count_distinct, allow_mysql_expanded_distinct);
+        main.set_subquery_callback(&parse_subquery_select<Dialect::MySQL>);
+        query = main.parse(TokenType::TK_EOF);
     } else query = parse_subquery_select<Dialect::MySQL>(tok, arena);
     if (!query) return error.syntax_error();
     cte->add_child(query);
@@ -89,12 +100,15 @@ inline AstNode* parse_pg_with(Tokenizer<Dialect::PostgreSQL>& tok, Arena& arena,
                               bool allow_dml = false) {
     using Expr = ExpressionParser<Dialect::PostgreSQL>;
     Expr error(tok, arena);
+    ParseDepthGuard<Dialect::PostgreSQL> depth(tok);
+    if (!depth) return nullptr;
     AstNode* cte = make_node(arena, NodeType::NODE_CTE);
     if (!cte) return error.syntax_error();
     if (tok.peek().type == TokenType::TK_RECURSIVE) {
         tok.skip();
         cte->flags |= FLAG_CTE_RECURSIVE;
     }
+    ChildList cte_children(cte);
     while (true) {
         Token name = tok.next_token();
         if (!pg_column_name(name)) return error.syntax_error();
@@ -106,13 +120,14 @@ inline AstNode* parse_pg_with(Tokenizer<Dialect::PostgreSQL>& tok, Arena& arena,
             tok.skip();
             columns = make_node(arena, NodeType::NODE_CTE_COLUMNS);
             if (!columns) return error.syntax_error();
+            ChildList columns_children(columns);
             while (true) {
                 Token column = tok.next_token();
                 if (!pg_column_name(column)) return error.syntax_error();
                 AstNode* item = make_node_from_token(arena, NodeType::NODE_IDENTIFIER, column,
                     column.source.ptr != column.text.ptr ? FLAG_IDENT_DELIMITED : 0);
                 if (!item) return error.syntax_error();
-                columns->add_child(item);
+                columns_children.add(item);
                 if (tok.peek().type != TokenType::TK_COMMA) break;
                 tok.skip();
             }
@@ -151,10 +166,11 @@ inline AstNode* parse_pg_with(Tokenizer<Dialect::PostgreSQL>& tok, Arena& arena,
         auto column_list = [&]() -> AstNode* {
             AstNode* list = make_node(arena, NodeType::NODE_CTE_COLUMNS);
             if (!list) return error.syntax_error();
+            ChildList list_children(list);
             do {
                 AstNode* column = identifier();
                 if (!column) return nullptr;
-                list->add_child(column);
+                list_children.add(column);
             } while (take(","));
             return list;
         };
@@ -217,7 +233,7 @@ inline AstNode* parse_pg_with(Tokenizer<Dialect::PostgreSQL>& tok, Arena& arena,
             cycle->add_child(path);
             def->add_child(cycle);
         }
-        cte->add_child(def);
+        cte_children.add(def);
         if (tok.peek().type != TokenType::TK_COMMA) break;
         tok.skip();
     }
@@ -248,6 +264,8 @@ inline AstNode* parse_pg_statement(Tokenizer<Dialect::PostgreSQL>& tok, Arena& a
 
 template <Dialect D>
 AstNode* parse_subquery_select(Tokenizer<D>& tok, Arena& arena) {
+    ParseDepthGuard<D> depth(tok);
+    if (!depth) return nullptr;
     if constexpr (D == Dialect::PostgreSQL) {
         if (tok.peek().type == TokenType::TK_WITH) {
             tok.skip();

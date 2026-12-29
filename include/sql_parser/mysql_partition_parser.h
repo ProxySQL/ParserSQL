@@ -72,6 +72,7 @@ public:
 private:
     Tokenizer<Dialect::MySQL>& tok_;
     Arena& arena_;
+    ChildAppendIndex appends_;
     SubqueryParseCallback<Dialect::MySQL> callback_;
     bool failed_ = false;
     uint64_t number_value_ = 0;
@@ -101,7 +102,7 @@ private:
     AstNode* clause(const char* value) { return node(NodeType::NODE_MYSQL_DDL_CLAUSE, value); }
     void add(AstNode* parent, AstNode* child) {
         if (!parent || !child) { fail(); return; }
-        parent->add_child(child);
+        appends_.append(arena_, parent, child);  // constant time (lists the input makes long)
     }
     AstNode* token_node(NodeType type) {
         auto token = tok_.next_token();
@@ -131,34 +132,36 @@ private:
     }
     // NOT has lower precedence than bit_expr; explicit parentheses and function
     // arguments start full expression productions and retain their own boundary.
-    static bool bit_expression(const AstNode* n) {
-        if (n->type != NodeType::NODE_BINARY_OP && n->type != NodeType::NODE_UNARY_OP) return true;
-        if (n->type == NodeType::NODE_UNARY_OP && n->value().equals_ci("NOT", 3)) return false;
-        // The shared expression parser also supports concatenation; MySQL's
-        // default SQL mode interprets || as logical OR, outside bit_expr.
-        if (n->type == NodeType::NODE_BINARY_OP && n->value().equals_ci("||", 2)) return false;
-        for (const auto* child = n->first_child; child; child = child->next_sibling)
-            if (!bit_expression(child)) return false;
-        return true;
+    static bool bit_expression(const AstNode* root) {
+        return walk_subtree(root, [](const AstNode* n, const AstNode*) {
+            if (n->type != NodeType::NODE_BINARY_OP && n->type != NodeType::NODE_UNARY_OP) return WalkStep::Over;
+            if (n->type == NodeType::NODE_UNARY_OP && n->value().equals_ci("NOT", 3)) return WalkStep::Stop;
+            // The shared expression parser also supports concatenation; MySQL's
+            // default SQL mode interprets || as logical OR, outside bit_expr.
+            if (n->type == NodeType::NODE_BINARY_OP && n->value().equals_ci("||", 2)) return WalkStep::Stop;
+            return WalkStep::Into;
+        });
     }
     // Some shared legacy expression branches retain unchecked SQL as an
     // identifier or accept PostgreSQL postfix syntax. They are not native
     // partition operands, even inside explicit grouping or function arguments.
-    static bool validated_expression(const AstNode* n) {
-        if (n->type == NodeType::NODE_ARRAY_CONSTRUCTOR ||
-            n->type == NodeType::NODE_ARRAY_SUBSCRIPT ||
-            n->type == NodeType::NODE_FIELD_ACCESS) return false;
-        if (n->type == NodeType::NODE_QUALIFIED_NAME) return true;
-        if (n->type == NodeType::NODE_IDENTIFIER && !(n->flags & FLAG_IDENT_DELIMITED)) {
-            Tokenizer<Dialect::MySQL> identifier;
-            identifier.reset(n->value().ptr, n->value().len);
-            auto first = identifier.next_token();
-            if (word(first, "INTERVAL") || word(first, "ALL") ||
-                identifier.peek().type != TokenType::TK_EOF || identifier.has_error()) return false;
-        }
-        for (const auto* child = n->first_child; child; child = child->next_sibling)
-            if (!validated_expression(child)) return false;
-        return true;
+    static bool unchecked_identifier(const AstNode* n) {
+        Tokenizer<Dialect::MySQL> identifier;
+        identifier.reset(n->value().ptr, n->value().len);
+        auto first = identifier.next_token();
+        return word(first, "INTERVAL") || word(first, "ALL") ||
+            identifier.peek().type != TokenType::TK_EOF || identifier.has_error();
+    }
+    static bool validated_expression(const AstNode* root) {
+        return walk_subtree(root, [](const AstNode* n, const AstNode*) {
+            if (n->type == NodeType::NODE_ARRAY_CONSTRUCTOR ||
+                n->type == NodeType::NODE_ARRAY_SUBSCRIPT ||
+                n->type == NodeType::NODE_FIELD_ACCESS) return WalkStep::Stop;
+            if (n->type == NodeType::NODE_QUALIFIED_NAME) return WalkStep::Over;
+            if (n->type == NodeType::NODE_IDENTIFIER && !(n->flags & FLAG_IDENT_DELIMITED) &&
+                unchecked_identifier(n)) return WalkStep::Stop;
+            return WalkStep::Into;
+        });
     }
     AstNode* expression() {
         ExpressionParser<Dialect::MySQL> parser(tok_, arena_, true);

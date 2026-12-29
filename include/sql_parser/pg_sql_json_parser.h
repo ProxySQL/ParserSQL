@@ -69,11 +69,13 @@ public:
 private:
     Tokenizer<D>& tok_;
     Arena& arena_;
+    ChildAppendIndex appends_;
     Expr& expr_;
     bool failed_ = false;
     bool add(AstNode* parent, AstNode* child) {
         if (!parent || !child) { failed_ = true; return false; }
-        parent->add_child(child); return true;
+        appends_.append(arena_, parent, child);  // constant time (lists the input makes long)
+        return true;
     }
     AstNode* fail() { return expr_.syntax_error(); }
     bool is(const char* word) { return Expr::keyword(tok_.peek(), word); }
@@ -127,16 +129,14 @@ private:
         if (!common_operand(child, start)) return false;
         return add(n,child);
     }
-    static bool restricted_operand(const AstNode* child) {
-        if (!child || child->type == NodeType::NODE_ASTERISK ||
-            child->type == NodeType::NODE_PG_QUANTIFIED_OPERAND) return false;
-        if (child->type == NodeType::NODE_UNARY_OP && child->value().equals_ci("NOT", 3)) return false;
-        if (child->type == NodeType::NODE_BINARY_OP || child->type == NodeType::NODE_UNARY_OP ||
-            child->type == NodeType::NODE_TYPE_CAST) {
-            for (const AstNode* c = child->first_child; c; c = c->next_sibling)
-                if (!restricted_operand(c)) return false;
-        }
-        return true;
+    static bool restricted_operand(const AstNode* root) {
+        return root && walk_subtree(root, [](const AstNode* child, const AstNode*) {
+            if (child->type == NodeType::NODE_ASTERISK ||
+                child->type == NodeType::NODE_PG_QUANTIFIED_OPERAND) return WalkStep::Stop;
+            if (child->type == NodeType::NODE_UNARY_OP && child->value().equals_ci("NOT", 3)) return WalkStep::Stop;
+            return child->type == NodeType::NODE_BINARY_OP || child->type == NodeType::NODE_UNARY_OP ||
+                child->type == NodeType::NODE_TYPE_CAST ? WalkStep::Into : WalkStep::Over;
+        });
     }
     bool restricted_expression(AstNode* n) {
         if (failed_ || !n) return false;
@@ -257,6 +257,8 @@ private:
     bool path(AstNode* n) { return !take(n,"PATH") || string(n); }
     bool path_name(AstNode* n) { return !take(n,"AS") || name(n,false); }
     bool json_columns(AstNode* n) {
+        ParseDepthGuard<D> depth(tok_);  // NESTED PATH ... COLUMNS recurses
+        if (!depth) return false;
         if (!take(n,"COLUMNS") || !punct(TokenType::TK_LPAREN)) return false;
         AstNode* columns = clause(n,"",true);
         do {

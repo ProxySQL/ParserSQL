@@ -109,8 +109,10 @@ public:
             return {};
         }
 
-        // Parse and execute SELECT
-        Parser<Dialect::MySQL> parser;
+        // Parse and execute SELECT. The result's values live in the parser's
+        // arena, so the parser lives as long as the mock.
+        parsers_.push_back(std::make_unique<Parser<Dialect::MySQL>>());
+        Parser<Dialect::MySQL>& parser = *parsers_.back();
         auto pr = parser.parse(sql_str.c_str(), sql_str.size());
         if (pr.status != ParseResult::OK || !pr.ast) return {};
 
@@ -176,6 +178,7 @@ public:
 
 private:
     std::map<std::string, std::unique_ptr<DmlBackendData>> backends_;
+    std::vector<std::unique_ptr<Parser<Dialect::MySQL>>> parsers_;
 
     static bool is_dml(const std::string& sql) {
         // Check first keyword

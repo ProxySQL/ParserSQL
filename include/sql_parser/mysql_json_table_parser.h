@@ -100,7 +100,8 @@ private:
     AstNode* parse_columns(unsigned depth) {
         // A dedicated bound protects recursive NESTED COLUMNS independently
         // from general expression nesting and maliciously deep input.
-        if (depth >= 128 || !word("COLUMNS") || !take(TokenType::TK_LPAREN)) return fail();
+        ParseDepthGuard<Dialect::MySQL> guard(tok_);
+        if (!guard || depth >= 128 || !word("COLUMNS") || !take(TokenType::TK_LPAREN)) return fail();
         auto* columns = make_node(arena_, NodeType::NODE_MYSQL_JSON_TABLE_COLUMNS);
         if (!columns) return fail();
         AstNode* tail = nullptr;
@@ -156,6 +157,7 @@ private:
         if (!path) return fail();
         column->add_child(path);
         unsigned seen = 0;
+        ChildList column_children(column);
         while (is("NULL") || is("ERROR") || is("DEFAULT")) {
             const bool null_response = word("NULL");
             const bool error_response = !null_response && word("ERROR");
@@ -177,7 +179,7 @@ private:
             auto* response = make_node(arena_, NodeType::NODE_MYSQL_JSON_TABLE_RESPONSE, phrase);
             if (!response) return fail();
             if (value) response->add_child(value);
-            column->add_child(response);
+            column_children.add(response);
         }
         return column;
     }

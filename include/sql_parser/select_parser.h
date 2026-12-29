@@ -16,10 +16,16 @@ template <Dialect D>
 class SelectParser {
 public:
     SelectParser(Tokenizer<D>& tokenizer, Arena& arena, bool compound_mode = false,
-                 bool require_complete_operands = false)
-        : tok_(tokenizer), arena_(arena), expr_parser_(tokenizer, arena, require_complete_operands),
+                 bool require_complete_operands = false,
+                 bool allow_mysql_count_distinct = false,
+                 bool allow_mysql_expanded_distinct = false)
+        : tok_(tokenizer), arena_(arena), expr_parser_(tokenizer, arena, require_complete_operands,
+                                                     allow_mysql_count_distinct, allow_mysql_expanded_distinct),
           table_ref_parser_(tokenizer, arena, expr_parser_),
-          compound_mode_(compound_mode), require_complete_operands_(require_complete_operands) {}
+          compound_mode_(compound_mode),
+          require_complete_operands_(D == Dialect::PostgreSQL || require_complete_operands),
+          allow_mysql_count_distinct_(allow_mysql_count_distinct),
+          allow_mysql_expanded_distinct_(allow_mysql_expanded_distinct) {}
 
     // Propagate subquery callback to internal expression and table ref parsers
     void set_subquery_callback(SubqueryParseCallback<D> cb) {
@@ -50,6 +56,13 @@ public:
         // Select item list
         AstNode* items = parse_select_item_list();
         if (items) root->add_child(items);
+        if constexpr (D == Dialect::PostgreSQL) {
+            // DISTINCT needs a target list; only ALL allows an empty one.
+            if (opts && opts->first_child && (!items || !items->first_child) &&
+                (opts->first_child->type == NodeType::NODE_DISTINCT_ON ||
+                 opts->first_child->value().equals_ci("DISTINCT", 8)))
+                return expr_parser_.syntax_error();
+        }
 
         if constexpr (D == Dialect::PostgreSQL) {
             if (tok_.peek().type == TokenType::TK_INTO) {
@@ -70,7 +83,8 @@ public:
         if (tok_.peek().type == TokenType::TK_WHERE) {
             tok_.skip();
             AstNode* where = parse_where_clause();
-            if (where) root->add_child(where);
+            if (!where) return expr_parser_.syntax_error();
+            root->add_child(where);
         }
 
         // GROUP BY clause
@@ -86,13 +100,15 @@ public:
         if (tok_.peek().type == TokenType::TK_HAVING) {
             tok_.skip();
             AstNode* having = parse_having();
-            if (having) root->add_child(having);
+            if (!having) return expr_parser_.syntax_error();
+            root->add_child(having);
         }
 
         if (ExpressionParser<D>::keyword(tok_.peek(), "WINDOW")) {
             tok_.skip();
             AstNode* windows = make_node(arena_, NodeType::NODE_WINDOW_CLAUSE);
             if (!windows) return expr_parser_.syntax_error();
+            ChildList windows_children(windows);
             while (true) {
                 Token name = tok_.peek();
                 if (!ExpressionParser<D>::window_name_token(name)) return expr_parser_.syntax_error();
@@ -105,7 +121,7 @@ public:
                     name.source.empty() ? name.text : name.source);
                 if (!definition) return expr_parser_.syntax_error();
                 definition->add_child(spec);
-                windows->add_child(definition);
+                windows_children.add(definition);
                 if (tok_.peek().type != TokenType::TK_COMMA) break;
                 tok_.skip();
             }
@@ -159,15 +175,25 @@ private:
     TableRefParser<D> table_ref_parser_;
     bool compound_mode_;
     bool require_complete_operands_;
+    bool allow_mysql_count_distinct_ = false;
+    bool allow_mysql_expanded_distinct_ = false;
 
     // ---- SELECT options ----
 
     AstNode* parse_select_options() {
         AstNode* opts = nullptr;
+        // MySQL takes any number of options, repeated or not: appended in
+        // constant time each.
+        ChildList opts_children(nullptr);
+        auto add = [&](AstNode* option) {
+            if (!opts && (opts = make_node(arena_, NodeType::NODE_SELECT_OPTIONS))) opts_children = ChildList(opts);
+            if (!opts || !option) return false;
+            opts_children.add(option);
+            return true;
+        };
         while (true) {
             Token t = tok_.peek();
             if (t.type == TokenType::TK_DISTINCT || t.type == TokenType::TK_ALL) {
-                if (!opts) opts = make_node(arena_, NodeType::NODE_SELECT_OPTIONS);
                 tok_.skip();
                 if constexpr (D == Dialect::PostgreSQL) {
                     if (t.type == TokenType::TK_DISTINCT && tok_.peek().type == TokenType::TK_ON) {
@@ -175,20 +201,25 @@ private:
                         if (tok_.peek().type != TokenType::TK_LPAREN) return expr_parser_.syntax_error();
                         tok_.skip();
                         AstNode* on = make_node(arena_, NodeType::NODE_DISTINCT_ON);
+                        if (!on) return expr_parser_.syntax_error();
+                        ChildList on_children(on);
                         while (true) {
                             AstNode* expr = expr_parser_.parse_complete();
                             if (!expr) return expr_parser_.syntax_error();
-                            on->add_child(expr);
+                            on_children.add(expr);
                             if (tok_.peek().type != TokenType::TK_COMMA) break;
                             tok_.skip();
                         }
                         if (tok_.peek().type != TokenType::TK_RPAREN) return expr_parser_.syntax_error();
                         tok_.skip();
-                        opts->add_child(on);
+                        if (!add(on)) return expr_parser_.syntax_error();
                         break;
                     }
                 }
-                opts->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, ExpressionParser<D>::canonical_keyword(t)));
+                if (!add(make_node(arena_, NodeType::NODE_IDENTIFIER, ExpressionParser<D>::canonical_keyword(t))))
+                    return expr_parser_.syntax_error();
+                // PostgreSQL takes one ALL or DISTINCT.
+                if (D == Dialect::PostgreSQL) break;
             } else if (D == Dialect::MySQL &&
                        (ExpressionParser<D>::keyword(t, "HIGH_PRIORITY") ||
                         ExpressionParser<D>::keyword(t, "STRAIGHT_JOIN") ||
@@ -198,13 +229,12 @@ private:
                         ExpressionParser<D>::keyword(t, "SQL_CACHE") ||
                         ExpressionParser<D>::keyword(t, "SQL_NO_CACHE") ||
                         ExpressionParser<D>::keyword(t, "DISTINCTROW"))) {
-                if (!opts) opts = make_node(arena_, NodeType::NODE_SELECT_OPTIONS);
                 tok_.skip();
-                opts->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, t.source));
+                if (!add(make_node(arena_, NodeType::NODE_IDENTIFIER, t.source))) return expr_parser_.syntax_error();
             } else if (t.type == TokenType::TK_SQL_CALC_FOUND_ROWS) {
-                if (!opts) opts = make_node(arena_, NodeType::NODE_SELECT_OPTIONS);
                 tok_.skip();
-                opts->add_child(make_node(arena_, NodeType::NODE_IDENTIFIER, ExpressionParser<D>::canonical_keyword(t)));
+                if (!add(make_node(arena_, NodeType::NODE_IDENTIFIER, ExpressionParser<D>::canonical_keyword(t))))
+                    return expr_parser_.syntax_error();
             } else {
                 break;
             }
@@ -218,31 +248,22 @@ private:
         AstNode* list = make_node(arena_, NodeType::NODE_SELECT_ITEM_LIST);
         if (!list) return nullptr;
 
-        if (D == Dialect::PostgreSQL && require_complete_operands_) {
-            // PostgreSQL permits SELECT with an empty target list. Do not turn
-            // its clause boundary into a failed expression operand.
-            Token t = tok_.peek();
-            switch (t.type) {
-                case TokenType::TK_INTO: case TokenType::TK_FROM: case TokenType::TK_WHERE:
-                case TokenType::TK_GROUP: case TokenType::TK_HAVING:
-                case TokenType::TK_ORDER: case TokenType::TK_LIMIT:
-                case TokenType::TK_OFFSET: case TokenType::TK_FETCH:
-                case TokenType::TK_FOR: case TokenType::TK_RPAREN:
-                case TokenType::TK_EOF: case TokenType::TK_SEMICOLON:
-                case TokenType::TK_UNION: case TokenType::TK_INTERSECT:
-                case TokenType::TK_EXCEPT:
-                    return list;
-                default: break;
-            }
-            if (ExpressionParser<D>::keyword(t, "WINDOW")) return list;
-        }
+        // PostgreSQL permits SELECT with an empty target list. Do not turn
+        // its clause boundary into a failed expression operand.
+        if (D == Dialect::PostgreSQL && pg_target_list_end(tok_.peek())) return list;
+        ChildList list_children(list);
         while (true) {
             AstNode* item = parse_select_item();
             if (!item) {
                 if constexpr (D == Dialect::MySQL) return expr_parser_.syntax_error();
+                // An item that fails where the statement ends or the next
+                // clause begins is invalid: a trailing comma (`SELECT 1,`)
+                // or an operator without its operand (`SELECT -`).
+                // Elsewhere the rest of the input is left unparsed.
+                if (pg_target_list_end(tok_.peek())) return expr_parser_.syntax_error();
                 break;
             }
-            list->add_child(item);
+            list_children.add(item);
             if (tok_.peek().type == TokenType::TK_COMMA) {
                 tok_.skip();
             } else {
@@ -252,11 +273,30 @@ private:
         return list;
     }
 
+    // A token that ends a PostgreSQL target list: end of statement, a
+    // closing parenthesis, or a keyword that begins a following clause.
+    static bool pg_target_list_end(const Token& t) {
+        switch (t.type) {
+            case TokenType::TK_INTO: case TokenType::TK_FROM: case TokenType::TK_WHERE:
+            case TokenType::TK_GROUP: case TokenType::TK_HAVING:
+            case TokenType::TK_ORDER: case TokenType::TK_LIMIT:
+            case TokenType::TK_OFFSET: case TokenType::TK_FETCH:
+            case TokenType::TK_FOR: case TokenType::TK_RPAREN:
+            case TokenType::TK_EOF: case TokenType::TK_SEMICOLON:
+            case TokenType::TK_UNION: case TokenType::TK_INTERSECT:
+            case TokenType::TK_EXCEPT:
+                return true;
+            default:
+                return ExpressionParser<D>::keyword(t, "WINDOW");
+        }
+    }
+
     AstNode* parse_select_item() {
         AstNode* item = make_node(arena_, NodeType::NODE_SELECT_ITEM);
         if (!item) return nullptr;
 
         const char* expression_start = tok_.peek().source.ptr;
+        expr_parser_.allow_star();
         AstNode* expr = expr_parser_.parse();
         if (!expr) return nullptr;
         // Original expression spelling; like other source refs, input must outlive the AST.
@@ -292,14 +332,17 @@ private:
             if (next.type == TokenType::TK_EXCEPT && (D == Dialect::MySQL || except_columns)) {
                 tok_.skip();
                 AstNode* except_node = make_node(arena_, NodeType::NODE_STAR_EXCEPT);
+                if (!except_node) return expr_parser_.syntax_error();
                 except_node->add_child(expr);
                 if (tok_.peek().type == TokenType::TK_LPAREN) {
                     tok_.skip();
+                    ChildList except_children(except_node);
                     while (tok_.peek().type != TokenType::TK_RPAREN &&
                            tok_.peek().type != TokenType::TK_EOF) {
                         Token col = tok_.next_token();
                         AstNode* col_node = make_node(arena_, NodeType::NODE_IDENTIFIER, col.text);
-                        except_node->add_child(col_node);
+                        if (!col_node) return expr_parser_.syntax_error();
+                        except_children.add(col_node);
                         if (tok_.peek().type == TokenType::TK_COMMA) tok_.skip();
                     }
                     if (tok_.peek().type == TokenType::TK_RPAREN) tok_.skip();
@@ -310,21 +353,25 @@ private:
             if (next.type == TokenType::TK_REPLACE) {
                 tok_.skip();
                 AstNode* replace_node = make_node(arena_, NodeType::NODE_STAR_REPLACE);
+                if (!replace_node) return expr_parser_.syntax_error();
                 replace_node->add_child(expr);
                 if (tok_.peek().type == TokenType::TK_LPAREN) {
                     tok_.skip();
+                    ChildList replace_children(replace_node);
                     while (tok_.peek().type != TokenType::TK_RPAREN &&
                            tok_.peek().type != TokenType::TK_EOF) {
                         AstNode* replace_expr = expr_parser_.parse();
                         AstNode* replace_item = make_node(arena_, NodeType::NODE_REPLACE_ITEM);
+                        if (!replace_item) return expr_parser_.syntax_error();
                         if (replace_expr) replace_item->add_child(replace_expr);
                         if (tok_.peek().type == TokenType::TK_AS) {
                             tok_.skip();
                             Token col = tok_.next_token();
                             AstNode* col_node = make_node(arena_, NodeType::NODE_IDENTIFIER, col.text);
+                            if (!col_node) return expr_parser_.syntax_error();
                             replace_item->add_child(col_node);
                         }
-                        replace_node->add_child(replace_item);
+                        replace_children.add(replace_item);
                         if (tok_.peek().type == TokenType::TK_COMMA) tok_.skip();
                     }
                     if (tok_.peek().type == TokenType::TK_RPAREN) tok_.skip();
@@ -351,7 +398,8 @@ private:
             AstNode* alias = make_node_from_token(arena_, NodeType::NODE_ALIAS, alias_name,
                 alias_name.source.ptr != alias_name.text.ptr ? FLAG_IDENT_DELIMITED : 0);
             item->add_child(alias);
-        } else if (TableRefParser<D>::is_alias_token(next) && !TableRefParser<D>::starts_json_format(tok_)) {
+        } else if (TableRefParser<D>::is_alias_token(next) && !TableRefParser<D>::starts_json_format(tok_) &&
+                   !(D == Dialect::PostgreSQL && pg_requires_as_label(next))) {
             // Implicit alias (no AS keyword): SELECT expr alias_name
             tok_.skip();
             AstNode* alias = make_node_from_token(arena_, NodeType::NODE_ALIAS, next,
@@ -366,8 +414,13 @@ private:
     AstNode* parse_where_clause() {
         AstNode* where = make_node(arena_, NodeType::NODE_WHERE_CLAUSE);
         if (!where) return nullptr;
+        const char* start = nullptr;
+        if constexpr (D == Dialect::MySQL) start = tok_.peek().source.ptr;
         AstNode* expr = expr_parser_.parse();
-        if (expr) where->add_child(expr);
+        if (!expr) return nullptr;
+        where->add_child(expr);
+        if constexpr (D == Dialect::MySQL)
+            where->set_source({start, static_cast<uint32_t>(tok_.consumed_token_end() - start)});
         return where;
     }
 
@@ -388,6 +441,7 @@ private:
                 return group_by; // Native grouping operations are whole-clause alternatives.
             }
         }
+        ChildList group_by_children(group_by);
         while (true) {
             AstNode* expr;
             if constexpr (D == Dialect::PostgreSQL)
@@ -401,7 +455,7 @@ private:
             if (!expr) {
                 return expr_parser_.syntax_error();
             }
-            group_by->add_child(expr);
+            group_by_children.add(expr);
             if (tok_.peek().type != TokenType::TK_COMMA) break;
             tok_.skip();
         }
@@ -428,20 +482,23 @@ private:
     // ROLLUP/CUBE are whole GROUP BY alternatives, not value functions.
     // Generic function nodes retain name delimiters, so quoted UDF names
     // remain distinct from these unquoted native grouping keywords.
-    static bool mysql_nested_grouping_keyword(const AstNode* node) {
-        if (node->type == NodeType::NODE_FUNCTION_CALL &&
-            (node->value().equals_ci("ROLLUP", 6) || node->value().equals_ci("CUBE", 4))) return true;
-        for (const auto* child = node->first_child; child; child = child->next_sibling)
-            if (mysql_nested_grouping_keyword(child)) return true;
-        return false;
+    // True when ROLLUP or CUBE appears anywhere inside (or the expression is
+    // too deep to tell, refused alike).
+    static bool mysql_nested_grouping_keyword(const AstNode* root) {
+        return !walk_subtree(root, [](const AstNode* node, const AstNode*) {
+            return node->type == NodeType::NODE_FUNCTION_CALL &&
+                (node->value().equals_ci("ROLLUP", 6) || node->value().equals_ci("CUBE", 4))
+                ? WalkStep::Stop : WalkStep::Into;
+        });
     }
 
     bool parse_mysql_grouping_items(AstNode* parent, bool allow_empty) {
         if (tok_.peek().type == TokenType::TK_RPAREN) return allow_empty;
+        ChildList parent_children(parent);
         do {
             auto* expr = expr_parser_.parse_complete();
             if (!expr || !mysql_value_expression(expr) || mysql_nested_grouping_keyword(expr)) return false;
-            parent->add_child(expr);
+            parent_children.add(expr);
             if (tok_.peek().type != TokenType::TK_COMMA) break;
             tok_.skip();
         } while (true);
@@ -458,13 +515,14 @@ private:
             sets ? StringRef{"GROUPING SETS", 13} : name.text);
         if (!group) return expr_parser_.syntax_error();
         if (sets) {
+            ChildList group_children(group);
             do {
                 if (tok_.peek().type != TokenType::TK_LPAREN) return expr_parser_.syntax_error();
                 tok_.skip();
                 auto* tuple = make_node(arena_, NodeType::NODE_TUPLE);
                 if (!tuple || !parse_mysql_grouping_items(tuple, true) ||
                     tok_.peek().type != TokenType::TK_RPAREN) return expr_parser_.syntax_error();
-                tok_.skip(); group->add_child(tuple);
+                tok_.skip(); group_children.add(tuple);
                 if (tok_.peek().type != TokenType::TK_COMMA) break;
                 tok_.skip();
             } while (true);
@@ -480,7 +538,8 @@ private:
         AstNode* having = make_node(arena_, NodeType::NODE_HAVING_CLAUSE);
         if (!having) return nullptr;
         AstNode* expr = expr_parser_.parse();
-        if (expr) having->add_child(expr);
+        if (!expr) return nullptr;
+        having->add_child(expr);
         return having;
     }
 
@@ -490,11 +549,13 @@ private:
         AstNode* order_by = make_node(arena_, NodeType::NODE_ORDER_BY_CLAUSE);
         if (!order_by) return nullptr;
 
+        ChildList order_by_children(order_by);
         while (true) {
             AstNode* expr = expr_parser_.parse();
             if (!expr) break;
 
             AstNode* item = make_node(arena_, NodeType::NODE_ORDER_BY_ITEM);
+            if (!item) return expr_parser_.syntax_error();
             item->add_child(expr);
 
             // Optional ASC/DESC
@@ -521,7 +582,7 @@ private:
                     item->add_child(nulls);
                 }
             }
-            order_by->add_child(item);
+            order_by_children.add(item);
 
             if (tok_.peek().type == TokenType::TK_COMMA) {
                 tok_.skip();
@@ -587,6 +648,7 @@ public:
             tok_.skip();
             auto* targets = make_node(arena_, NodeType::NODE_MYSQL_LOCK_TARGETS);
             if (!targets) return expr_parser_.syntax_error();
+            ChildList targets_children(targets);
             do {
                 Token name = tok_.next_token();
                 if (!mysql_identifier_token(name)) return expr_parser_.syntax_error();
@@ -615,7 +677,7 @@ public:
                     }
                     target = qualified;
                 }
-                targets->add_child(target);
+                targets_children.add(target);
                 if (tok_.peek().type != TokenType::TK_COMMA) break;
                 tok_.skip();
             } while (true);
@@ -661,9 +723,10 @@ private:
             into->add_child(make_node(arena_, NodeType::NODE_LITERAL_STRING, filename.text));
         } else {
             // INTO @var1, @var2, ...
+            ChildList into_children(into);
             while (true) {
                 AstNode* var = expr_parser_.parse();
-                if (var) into->add_child(var);
+                if (var) into_children.add(var);
                 if (tok_.peek().type == TokenType::TK_COMMA) {
                     tok_.skip();
                 } else {

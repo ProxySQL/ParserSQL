@@ -25,14 +25,12 @@ public:
             // Thread-pool parallel open: ~1-2us dispatch vs ~200us for std::async
             auto fl = pool_->submit([this]{ left_->open(); });
             auto fr = pool_->submit([this]{ right_->open(); });
-            fl.get();
-            fr.get();
+            wait_all(fl, fr);
         } else if (parallel_open_) {
             // Fallback: std::async when no pool available
             auto fl = std::async(std::launch::async, [this]{ left_->open(); });
             auto fr = std::async(std::launch::async, [this]{ right_->open(); });
-            fl.get();
-            fr.get();
+            wait_all(fl, fr);
         } else {
             left_->open();
             right_->open();

@@ -39,7 +39,11 @@ GTEST_CPPFLAGS = -I$(GTEST_DIR)/include -I$(GTEST_DIR)
 
 # Test sources
 TEST_SRCS = $(TEST_DIR)/test_main.cpp \
+            $(TEST_DIR)/test_parse_limits.cpp $(TEST_DIR)/test_engine_limits.cpp \
+            $(TEST_DIR)/test_mysql_count_distinct.cpp \
             $(TEST_DIR)/test_arena.cpp \
+            $(TEST_DIR)/test_parse_allocation_failure.cpp \
+            $(TEST_DIR)/test_arena_budget.cpp \
             $(TEST_DIR)/test_tokenizer.cpp \
             $(TEST_DIR)/test_classifier.cpp \
             $(TEST_DIR)/test_expression.cpp \
@@ -97,6 +101,7 @@ TEST_SRCS = $(TEST_DIR)/test_main.cpp \
             $(TEST_DIR)/test_pg_json_xml.cpp \
             $(TEST_DIR)/test_pg_utilities.cpp \
             $(TEST_DIR)/test_parse_all.cpp \
+            $(TEST_DIR)/test_pg_accept_reject.cpp \
             $(TEST_DIR)/test_ast_utilities.cpp \
             $(TEST_DIR)/test_canonicalization.cpp \
             $(TEST_DIR)/test_digest.cpp \
@@ -206,7 +211,7 @@ $(LIB_TARGET): $(LIB_OBJS)
 	@echo "Built $@"
 
 $(SRC_DIR)/%.o: $(SRC_DIR)/%.cpp
-	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
 
 # SQL Engine objects
 $(ENGINE_SRC_DIR)/%.o: $(ENGINE_SRC_DIR)/%.cpp
@@ -218,7 +223,7 @@ $(GTEST_OBJ): $(GTEST_SRC)
 
 # Test objects
 $(TEST_DIR)/%.o: $(TEST_DIR)/%.cpp
-	$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(GTEST_CPPFLAGS) $(MYSQL_CFLAGS) $(PG_CFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(GTEST_CPPFLAGS) $(MYSQL_CFLAGS) $(PG_CFLAGS) -MMD -MP -c $< -o $@
 
 test: $(TEST_TARGET)
 	./$(TEST_TARGET)
@@ -309,3 +314,9 @@ clean:
 	rm -f $(ENGINE_STRESS_TARGET)
 	rm -f $(MYSQL_SERVER_TARGET)
 	@echo "Cleaned."
+
+$(SRC_DIR)/parser.o: $(INCLUDE_DIR)/expression_parser.h
+$(TEST_DIR)/test_expression.o $(TEST_DIR)/test_pg_query_features.o $(TEST_DIR)/test_pr67_expressions.o $(TEST_DIR)/test_canonicalization.o $(TEST_DIR)/test_review_expressions.o: $(INCLUDE_DIR)/expression_parser.h
+
+# Header dependencies include transitive API layouts, preventing mixed-ABI builds.
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d)

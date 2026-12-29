@@ -89,6 +89,64 @@ TEST(ParseAll, UnknownStatementsDoNotMakeSuccessfulBatch) {
     EXPECT_EQ(batch.statements[1].result.stmt_type, StmtType::UNKNOWN);
 }
 
+// A statement must not hide inside a quoted user-variable name. For each
+// delimiter and mode the framing must match the server: with backslash escapes
+// on, '...' and "..." continue past \' and \" (one SELECT); with them off, and
+// for `...` in both modes, the name ends at the next delimiter and the DELETE
+// is a statement of its own.
+TEST(ParseAll, MySqlQuotedUserVariablesDoNotHideStatements) {
+    struct Case { const char* sql; bool escapes; size_t statements; };
+    const Case cases[] = {
+        {R"(SELECT @'x\'; DELETE FROM t -- ')", true, 1},
+        {R"(SELECT @"x\"; DELETE FROM t -- ")", true, 1},
+        {R"(SELECT @`x\`; DELETE FROM t -- `)", true, 2},
+        {R"(SELECT @'x\'; DELETE FROM t -- ')", false, 2},
+        {R"(SELECT @"x\"; DELETE FROM t -- ")", false, 2},
+        {R"(SELECT @`x\`; DELETE FROM t -- `)", false, 2},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(std::string(c.sql) + (c.escapes ? " escapes" : " no escapes"));
+        ParserConfig config;
+        config.mysql_backslash_escapes = c.escapes;
+        Parser<Dialect::MySQL> parser(config);
+        const std::string sql = c.sql;
+        const auto batch = parser.parse_all(sql.data(), sql.size());
+        ASSERT_EQ(batch.statements.size(), c.statements);
+        EXPECT_EQ(batch.statements[0].result.stmt_type, StmtType::SELECT);
+        EXPECT_TRUE(batch.statements[0].result.has_user_variables);
+        if (c.statements == 2) {
+            EXPECT_EQ(batch.statements[1].result.stmt_type, StmtType::DELETE_STMT);
+            EXPECT_FALSE(batch.statements[1].result.has_user_variables);
+        }
+        // parse() sees the same boundary: a second statement is input it did not consume.
+        const auto single = parser.parse(sql.data(), sql.size());
+        EXPECT_EQ(single.stmt_type, StmtType::SELECT);
+        EXPECT_EQ(single.full_input, c.statements == 1);
+    }
+}
+
+// The escape mode can change between calls on one parser, as it does when a
+// proxy serves sessions with different SQL modes.
+TEST(ParseAll, MySqlEscapeModeCanChangePerCall) {
+    Parser<Dialect::MySQL> parser;
+    EXPECT_TRUE(parser.mysql_backslash_escapes());
+    const std::string sql = R"(SELECT 'a\', @x; SELECT 2)";
+    for (const bool escapes : {false, true, false}) {
+        SCOPED_TRACE(escapes);
+        parser.set_mysql_backslash_escapes(escapes);
+        EXPECT_EQ(parser.mysql_backslash_escapes(), escapes);
+        const auto single = parser.parse(sql.data(), sql.size());
+        EXPECT_EQ(single.has_user_variables, !escapes);
+        const auto batch = parser.parse_all(sql.data(), sql.size());
+        EXPECT_EQ(batch.statements.size(), escapes ? 1u : 2u);
+        parser.reset();
+    }
+    ParserConfig config;
+    config.mysql_backslash_escapes = false;
+    Parser<Dialect::MySQL> configured(config);
+    EXPECT_FALSE(configured.mysql_backslash_escapes());
+}
+
 TEST(ParseAll, ExecutableCommentProvenanceIsPerStatementEvenOnErrors) {
     Parser<Dialect::MySQL> parser;
     std::string sql = "/*! lead */ SELECT 1; SELECT 2 /*M! + 1 */; SELECT 3; SELECT ) /*! trailing */; SELECT 4";

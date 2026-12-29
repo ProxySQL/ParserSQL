@@ -217,6 +217,11 @@ TEST_F(MySQLEmitterTest, SelectLeftJoin) {
     EXPECT_EQ(out, "SELECT * FROM users LEFT JOIN orders ON users.id = orders.user_id");
 }
 
+TEST_F(MySQLEmitterTest, SelectStraightJoin) {
+    EXPECT_EQ(round_trip("SELECT a.id FROM accounts a straight_join orders b ON a.id = b.account_id"),
+              "SELECT a.id FROM accounts AS a STRAIGHT_JOIN orders AS b ON a.id = b.account_id");
+}
+
 TEST_F(MySQLEmitterTest, SelectGroupBy) {
     std::string out = round_trip("SELECT status, COUNT(*) FROM users GROUP BY status");
     EXPECT_EQ(out, "SELECT status, COUNT(*) FROM users GROUP BY status");

@@ -65,7 +65,7 @@ public:
     PlanExecutor(FunctionRegistry<D>& functions,
                  const Catalog& catalog,
                  sql_parser::Arena& arena)
-        : functions_(functions), catalog_(catalog), arena_(arena) {}
+        : functions_(functions), catalog_(catalog), arena_(arena) { arena_.throw_on_exhaustion(); }
 
     void add_data_source(const char* table_name, DataSource* source) {
         sources_[table_name] = source;
@@ -351,6 +351,19 @@ private:
     sql_parser::Arena subquery_plan_arena_{65536, 1048576};
     std::function<Value(sql_parser::StringRef)> outer_resolver_;
 
+    // A cursor of its own over a source held in memory; null for others.
+    static std::unique_ptr<IndependentCursorDataSource> independent_cursor(DataSource* source) {
+        if (auto* in_mem = dynamic_cast<InMemoryDataSource*>(source))
+            return std::make_unique<IndependentCursorDataSource>(in_mem);
+        if (auto* mutable_mem = dynamic_cast<InMemoryMutableDataSource*>(source))
+            return std::make_unique<IndependentCursorDataSource>(mutable_mem->table_info(), &mutable_mem->rows());
+        // A subquery inside a subquery: the middle one reads through a cursor
+        // of its own already, which the inner one must not share either.
+        if (auto* cursor = dynamic_cast<IndependentCursorDataSource*>(source))
+            return std::make_unique<IndependentCursorDataSource>(cursor->table_info(), cursor->rows());
+        return nullptr;
+    }
+
     void setup_subquery_executor() {
         // Build plan callback: uses PlanBuilder with our catalog and arena.
         // If a distribute function is set (for distributed/sharded execution),
@@ -372,9 +385,10 @@ private:
             // Create independent cursor wrappers for each data source
             std::vector<std::unique_ptr<IndependentCursorDataSource>> wrappers;
             for (auto& kv : sources_) {
-                auto* in_mem = dynamic_cast<InMemoryDataSource*>(kv.second);
-                if (in_mem) {
-                    auto wrapper = std::make_unique<IndependentCursorDataSource>(in_mem);
+                // A subquery reading the same table must not move the
+                // outer scan's cursor (it restarted the outer scan forever).
+                auto wrapper = independent_cursor(kv.second);
+                if (wrapper) {
                     inner_exec.add_data_source(kv.first.c_str(), wrapper.get());
                     wrappers.push_back(std::move(wrapper));
                 } else {
@@ -397,9 +411,8 @@ private:
                 // Create independent cursor wrappers for each data source
                 std::vector<std::unique_ptr<IndependentCursorDataSource>> wrappers;
                 for (auto& kv : sources_) {
-                    auto* in_mem = dynamic_cast<InMemoryDataSource*>(kv.second);
-                    if (in_mem) {
-                        auto wrapper = std::make_unique<IndependentCursorDataSource>(in_mem);
+                    auto wrapper = independent_cursor(kv.second);
+                    if (wrapper) {
                         inner_exec.add_data_source(kv.first.c_str(), wrapper.get());
                         wrappers.push_back(std::move(wrapper));
                     } else {

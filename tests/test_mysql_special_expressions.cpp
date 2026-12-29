@@ -185,3 +185,98 @@ TEST(MySQLSpecialExpressions, CaseOperandsRequireAllBranchesAndDelimiters) {
     check_special("SELECT EXTRACT(YEAR FROM CASE WHEN id = 1 THEN d ELSE NULL END) FROM t");
     check_special("SELECT SUBSTRING(n FROM CASE id WHEN 1 THEN 2 ELSE 3 END) FROM t");
 }
+
+namespace {
+const AstNode* first_select_expression(const ParseResult& result) {
+    for (const AstNode* child = result.ast ? result.ast->first_child : nullptr; child; child = child->next_sibling)
+        if (child->type == NodeType::NODE_SELECT_ITEM_LIST)
+            return child->first_child ? child->first_child->first_child : nullptr;
+    return nullptr;
+}
+}
+
+// MySQL 8.4 accepts each of these; the emitted form gives the same result,
+// warnings and errors (checked against a MySQL 8.4.11 server).
+TEST(MySQLSpecialExpressions, TemporalLiteralsKeepKeywordAndQuotedText) {
+    for (const char* sql : {
+         "SELECT DATE '1995-01-01', TIME '12:00:00', TIMESTAMP '1995-01-01 00:00:00'",
+         "SELECT date \"1995-01-01\"",
+         "SELECT DaTe '2020-01-01' + INTERVAL 1 DAY",
+         "SELECT DATE '1995-13-01'",
+         "SELECT TIME '-838:59:59'",
+         "SELECT id FROM t1 WHERE d BETWEEN DATE '1995-01-01' AND DATE('1996-12-31')"}) check_special(sql);
+    // A second string is the select item's alias, not part of the literal.
+    check_special("SELECT DATE '2020-01-01' '2'", "SELECT DATE '2020-01-01' AS '2'");
+
+    const char* sql = "SELECT timestamp '2020-01-01 10:00:00.5'";
+    Parser<Dialect::MySQL> parser;
+    const auto result = parser.parse(sql, std::strlen(sql));
+    ASSERT_TRUE(result.ok());
+    const AstNode* literal = first_select_expression(result);
+    ASSERT_NE(literal, nullptr);
+    ASSERT_EQ(literal->type, NodeType::NODE_MYSQL_TEMPORAL_LITERAL);
+    EXPECT_EQ(std::string(literal->value().ptr, literal->value().len), "timestamp");
+    EXPECT_EQ(std::string(literal->source().ptr, literal->source().len), "timestamp '2020-01-01 10:00:00.5'");
+    ASSERT_NE(literal->first_child, nullptr);
+    EXPECT_EQ(literal->first_child->type, NodeType::NODE_LITERAL_STRING);
+    EXPECT_EQ(std::string(literal->first_child->value().ptr, literal->first_child->value().len), "2020-01-01 10:00:00.5");
+    EXPECT_EQ(literal->first_child->next_sibling, nullptr);
+}
+
+TEST(MySQLSpecialExpressions, TemporalKeywordsWithoutAStringStayReferencesAndCalls) {
+    for (const char* sql : {"SELECT `DATE` 'label' FROM t", "SELECT DATE('2020-01-01'), TIME('12:34:56'), TIMESTAMP('2020-01-01')",
+                            "SELECT date_col AS 'date' FROM t"}) {
+        SCOPED_TRACE(sql);
+        Parser<Dialect::MySQL> parser;
+        const auto result = parser.parse(sql, std::strlen(sql));
+        ASSERT_TRUE(result.ok() && result.full_input);
+        const AstNode* first = first_select_expression(result);
+        ASSERT_NE(first, nullptr);
+        EXPECT_NE(first->type, NodeType::NODE_MYSQL_TEMPORAL_LITERAL);
+    }
+    for (const char* sql : {"SELECT DATE _utf8mb4'2020-01-01'", "SELECT DATE N'2020-01-01'",
+                            "SELECT 1 FROM t WHERE d = DATE X'3230'"}) reject_special(sql);
+}
+
+TEST(MySQLSpecialExpressions, BinaryOperatorBindsLikeUnaryMinus) {
+    for (const char* sql : {
+         "SELECT a FROM accounts ORDER BY binary a DESC",
+         "SELECT a FROM accounts ORDER BY BINARY a DESC, BINARY (a) ASC",
+         "SELECT BINARY 'a' COLLATE utf8mb4_bin",
+         "SELECT BINARY 'a' = 'A', BINARY 'a' = 'a'",
+         "SELECT BINARY 1 + 1, -BINARY 1, BINARY -1, BINARY BINARY 'a'",
+         "SELECT BINARY @x, BINARY accounts.a, BINARY `a` FROM accounts",
+         "SELECT BINARY CASE WHEN 1 THEN 'a' END",
+         "SELECT BINARY (SELECT 1)",
+         "SELECT a FROM accounts WHERE BINARY a = BINARY 'b' GROUP BY BINARY a"}) check_special(sql);
+
+    // BINARY a COLLATE c is BINARY (a COLLATE c); BINARY a + 1 is (BINARY a) + 1.
+    {
+        const char* sql = "SELECT BINARY a COLLATE utf8mb4_bin";
+        Parser<Dialect::MySQL> parser;
+        const auto result = parser.parse(sql, std::strlen(sql));
+        ASSERT_TRUE(result.ok() && result.full_input);
+        const AstNode* binary = first_select_expression(result);
+        ASSERT_NE(binary, nullptr);
+        ASSERT_EQ(binary->type, NodeType::NODE_MYSQL_BINARY_CAST);
+        EXPECT_EQ(std::string(binary->value().ptr, binary->value().len), "BINARY");
+        ASSERT_NE(binary->first_child, nullptr);
+        EXPECT_EQ(binary->first_child->type, NodeType::NODE_MYSQL_COLLATE);
+        EXPECT_EQ(binary->first_child->next_sibling, nullptr);
+    }
+    {
+        const char* sql = "SELECT binary a + 1";
+        Parser<Dialect::MySQL> parser;
+        const auto result = parser.parse(sql, std::strlen(sql));
+        ASSERT_TRUE(result.ok() && result.full_input);
+        const AstNode* sum = first_select_expression(result);
+        ASSERT_NE(sum, nullptr);
+        ASSERT_EQ(sum->type, NodeType::NODE_BINARY_OP);
+        ASSERT_NE(sum->first_child, nullptr);
+        EXPECT_EQ(sum->first_child->type, NodeType::NODE_MYSQL_BINARY_CAST);
+        EXPECT_EQ(std::string(sum->first_child->value().ptr, sum->first_child->value().len), "binary");
+        EXPECT_EQ(std::string(sum->first_child->source().ptr, sum->first_child->source().len), "binary a");
+    }
+    for (const char* sql : {"SELECT BINARY NOT 1", "SELECT BINARY :=1", "SELECT BINARY FROM accounts"})
+        reject_special(sql);
+}

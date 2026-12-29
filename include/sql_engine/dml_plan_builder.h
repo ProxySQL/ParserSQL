@@ -6,6 +6,7 @@
 #ifndef SQL_ENGINE_DML_PLAN_BUILDER_H
 #define SQL_ENGINE_DML_PLAN_BUILDER_H
 
+#include "sql_engine/engine_depth.h"
 #include "sql_engine/plan_node.h"
 #include "sql_engine/catalog.h"
 #include "sql_engine/plan_builder.h"
@@ -21,9 +22,10 @@ template <sql_parser::Dialect D>
 class DmlPlanBuilder {
 public:
     DmlPlanBuilder(const Catalog& catalog, sql_parser::Arena& arena)
-        : catalog_(catalog), arena_(arena) {}
+        : catalog_(catalog), arena_(arena) { arena_.throw_on_exhaustion(); }
 
     PlanNode* build(const sql_parser::AstNode* stmt_ast) {
+        if (stmt_ast && ast_engine_depth_exceeds(stmt_ast)) engine_too_deep();
         if (!supported(stmt_ast)) return nullptr;
         switch (stmt_ast->type) {
             case sql_parser::NodeType::NODE_INSERT_STMT:

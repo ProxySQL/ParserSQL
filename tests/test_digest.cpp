@@ -549,6 +549,33 @@ TEST(DigestTraceTest, DelimitedIdentifierIsReported) {
     EXPECT_FALSE(traced<Dialect::PostgreSQL>("SELECT a FROM T WHERE id = 1").trace.delimited_identifier);
 }
 
+// Two statements that differ in a quoted user-variable name have the same
+// normalized text, and the name is not a literal: the trace says so.
+TEST(DigestTraceTest, QuotedUserVariableIsReported) {
+    const auto a = traced<Dialect::MySQL>("SELECT @'a'");
+    const auto b = traced<Dialect::MySQL>("SELECT @'b'");
+    EXPECT_EQ(a.normalized, "SELECT @?");
+    EXPECT_EQ(b.normalized, a.normalized);
+    EXPECT_EQ(a.trace.literal_count, 0u);
+    EXPECT_TRUE(a.trace.quoted_user_variable);
+    EXPECT_TRUE(traced<Dialect::MySQL>("SELECT @`a`").trace.quoted_user_variable);
+    EXPECT_TRUE(traced<Dialect::MySQL>("SELECT @\"a\"").trace.quoted_user_variable);
+    const auto plain = traced<Dialect::MySQL>("SELECT @a");
+    EXPECT_EQ(plain.normalized, "SELECT @a");
+    EXPECT_FALSE(plain.trace.quoted_user_variable);
+}
+
+// The literals of a collapsed list are not counted; the flag covers them.
+TEST(DigestTraceTest, CollapsedLiteralsAreFlaggedNotCounted) {
+    const auto in = traced<Dialect::MySQL>("SELECT * FROM t WHERE a IN (1, 2, 3)");
+    EXPECT_EQ(in.normalized, "SELECT * FROM t WHERE a IN (?)");
+    EXPECT_EQ(in.trace.literal_count, 0u);
+    EXPECT_TRUE(in.trace.collapsed);
+    const auto rows = traced<Dialect::MySQL>("INSERT INTO t VALUES (1), (2)");
+    EXPECT_EQ(rows.trace.literal_count, 1u);
+    EXPECT_TRUE(rows.trace.collapsed);
+}
+
 TEST(DigestTraceTest, CommentsAndErrorsAreReported) {
     EXPECT_TRUE(traced<Dialect::PostgreSQL>("SELECT /* c */ a FROM t").trace.comments);
     EXPECT_TRUE(traced<Dialect::PostgreSQL>("SELECT a FROM t -- c").trace.comments);
@@ -565,4 +592,25 @@ TEST(DigestTraceTest, CountsLiteralsBeyondTheRecordedOnes) {
     EXPECT_EQ(d.trace.literal_count, 20u);
     EXPECT_EQ(literal_source(sql, d.trace, DigestTrace::max_literals - 1),
               std::to_string(DigestTrace::max_literals - 1));
+}
+
+// The token-level digest reads strings in the configured escape mode. Under
+// NO_BACKSLASH_ESCAPES 'a\' is a complete string, so the statement has the
+// same digest as the one with an ordinary literal in its place.
+TEST(MySQLDigestEscapeMode, TokenDigestFollowsTheEscapeMode) {
+    Parser<Dialect::MySQL> parser;
+    const auto token_digest = [&](const std::string& sql, bool escapes) {
+        parser.reset();
+        Digest<Dialect::MySQL> digest(parser.arena());
+        EXPECT_TRUE(digest.mysql_backslash_escapes());
+        digest.set_mysql_backslash_escapes(escapes);
+        const auto dr = digest.compute(sql.data(), sql.size());
+        return std::make_pair(std::string(dr.normalized.ptr, dr.normalized.len), dr.hash);
+    };
+    const std::string plain = "SELECT 'x', 'b' FROM t";
+    const std::string escaped = R"(SELECT 'a\', 'b' FROM t)";
+    EXPECT_EQ(token_digest(escaped, false), token_digest(plain, true));
+    EXPECT_NE(token_digest(escaped, true), token_digest(plain, true));
+    // A backslash that escapes a quote in default mode is part of the literal.
+    EXPECT_EQ(token_digest(R"(SELECT 'a\'b', 'b' FROM t)", true), token_digest(plain, true));
 }

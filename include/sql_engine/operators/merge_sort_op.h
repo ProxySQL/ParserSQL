@@ -56,7 +56,7 @@ public:
                     futures.push_back(std::async(std::launch::async, std::move(launcher)));
                 }
             }
-            for (auto& f : futures) f.get();
+            wait_all(futures);
         } else {
             // Sequential path
             for (size_t i = 0; i < children_.size(); ++i) {

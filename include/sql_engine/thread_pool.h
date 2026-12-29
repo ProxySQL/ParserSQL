@@ -11,6 +11,21 @@
 
 namespace sql_engine {
 
+// Waits for every future, then rethrows the first failure. Getting them one
+// at a time let an earlier failure unwind the caller while later tasks still
+// ran against its frame or object: a pool's futures do not wait when
+// destroyed.
+inline void wait_all(std::vector<std::future<void>>& futures) {
+    for (auto& f : futures) if (f.valid()) f.wait();
+    for (auto& f : futures) if (f.valid()) f.get();
+}
+inline void wait_all(std::future<void>& first, std::future<void>& second) {
+    if (first.valid()) first.wait();
+    if (second.valid()) second.wait();
+    if (first.valid()) first.get();
+    if (second.valid()) second.get();
+}
+
 // Lightweight thread pool for parallel shard I/O.
 //
 // Workers are pre-spawned and sleep on a condition variable until work arrives.
@@ -22,7 +37,7 @@ namespace sql_engine {
 //   ThreadPool pool(4);
 //   auto f1 = pool.submit([&]{ shard1->open(); });
 //   auto f2 = pool.submit([&]{ shard2->open(); });
-//   f1.get(); f2.get();
+//   wait_all(f1, f2);
 class ThreadPool {
 public:
     explicit ThreadPool(size_t num_threads = 4) {

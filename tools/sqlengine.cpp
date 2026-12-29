@@ -410,18 +410,27 @@ int main(int argc, char* argv[]) {
             continue;
         }
 
-        if (is_query_statement(pr.stmt_type)) {
-            // SELECT / SHOW / DESCRIBE / EXPLAIN — execute as query
-            ResultSet rs = session.execute_query(sql.c_str(), sql.size());
+        // The engine reports a statement it cannot run by throwing: print
+        // the error and read the next statement.
+        try {
+            if (is_query_statement(pr.stmt_type)) {
+                // SELECT / SHOW / DESCRIBE / EXPLAIN — execute as query
+                ResultSet rs = session.execute_query(sql.c_str(), sql.size());
+                auto t_end = std::chrono::high_resolution_clock::now();
+                double elapsed = std::chrono::duration<double>(t_end - t_start).count();
+                print_result_table(rs, elapsed);
+            } else {
+                // DML or transaction control
+                DmlResult dr = session.execute_statement(sql.c_str(), sql.size());
+                auto t_end = std::chrono::high_resolution_clock::now();
+                double elapsed = std::chrono::duration<double>(t_end - t_start).count();
+                print_dml_result(dr, elapsed);
+            }
+        } catch (const std::exception& e) {
             auto t_end = std::chrono::high_resolution_clock::now();
             double elapsed = std::chrono::duration<double>(t_end - t_start).count();
-            print_result_table(rs, elapsed);
-        } else {
-            // DML or transaction control
-            DmlResult dr = session.execute_statement(sql.c_str(), sql.size());
-            auto t_end = std::chrono::high_resolution_clock::now();
-            double elapsed = std::chrono::duration<double>(t_end - t_start).count();
-            print_dml_result(dr, elapsed);
+            std::cout << "ERROR: " << e.what() << " (" << std::fixed << std::setprecision(3)
+                      << elapsed << " sec)" << std::endl;
         }
     }
 

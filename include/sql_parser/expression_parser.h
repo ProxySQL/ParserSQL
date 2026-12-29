@@ -92,8 +92,13 @@ public:
     }
 
     ExpressionParser(Tokenizer<D>& tokenizer, Arena& arena,
-                     bool require_complete_operands = false)
-        : tok_(tokenizer), arena_(arena), require_complete_operands_(require_complete_operands) {}
+                     bool require_complete_operands = false,
+                     bool allow_mysql_count_distinct = false,
+                     bool allow_mysql_expanded_distinct = false)
+        : tok_(tokenizer), arena_(arena),
+          require_complete_operands_(D == Dialect::PostgreSQL || require_complete_operands),
+          allow_mysql_count_distinct_(allow_mysql_count_distinct),
+          allow_mysql_expanded_distinct_(allow_mysql_expanded_distinct) {}
 
     // Set a callback for parsing subqueries. When set and SELECT is encountered
     // inside parens, calls it instead of skipping.
@@ -107,10 +112,33 @@ public:
     static bool starts_query(Tokenizer<D>& tokens) {
         if constexpr (D == Dialect::MySQL) {
             if (tokens.peek().type == TokenType::TK_LPAREN) {
+                // Inside a run of '(' already found to start no query, as at
+                // each level of ((((1)))): the same answer, without a rescan.
+                ParseBudget* budget = tokens.budget();
+                const char* at = tokens.peek().source.ptr;
+                if (budget && budget->no_query_run_end && at >= budget->no_query_run_begin &&
+                    at < budget->no_query_run_end) return false;
                 auto look = tokens;
                 unsigned leading_groups = 0;
-                do { look.skip(); ++leading_groups; } while (look.peek().type == TokenType::TK_LPAREN);
-                if (!starts_query(look)) return false;
+                // Deeper than any tree the parser returns: refused either way,
+                // and counting further would rescan the run at every level.
+                do {
+                    look.skip();
+                    if (++leading_groups > kMaxAstDepth) {
+                        if (budget) {
+                            budget->no_query_run_begin = at;
+                            budget->no_query_run_end = look.peek().source.ptr;
+                        }
+                        return false;
+                    }
+                } while (look.peek().type == TokenType::TK_LPAREN);
+                if (!starts_query(look)) {
+                    if (budget) {
+                        budget->no_query_run_begin = at;
+                        budget->no_query_run_end = look.peek().source.ptr;
+                    }
+                    return false;
+                }
                 // Check each leading group's boundary in one linear scan.
                 // ((SELECT 1) + 2) contains a scalar subquery, not a query body.
                 look = tokens;
@@ -259,10 +287,17 @@ public:
         return result;
     }
 
+    // The next parse() may return a bare `*`: a whole target-list entry,
+    // RETURNING entry or function argument. Every other expression, including
+    // the operands inside that entry, rejects it in PostgreSQL.
+    void allow_star() { star_allowed_ = true; }
+
     // Parse an expression with minimum precedence 0
-    AstNode* parse(Precedence min_prec = Precedence::NONE) {
+    AstNode* parse(Precedence min_prec = Precedence::NONE, bool* mysql_simple_expression = nullptr) {
         ParseDepthGuard<D> depth(tok_);
         if (!depth) return nullptr;
+        const bool star = star_allowed_;
+        star_allowed_ = false;
         // b_expr restrictions apply to this operator chain; parenthesized
         // expressions and function arguments parsed by the atom remain a_expr.
         bool restricted = json_xml_restricted_;
@@ -277,6 +312,12 @@ public:
             return nullptr;
         }
         if (require_complete_operands_ && operand_error_) return nullptr;
+        // A bare `*` is a whole target-list entry or argument, never an
+        // operand: what follows it is left for the caller to reject.
+        if (D == Dialect::PostgreSQL && left->type == NodeType::NODE_ASTERISK) {
+            pattern_operand_ = pattern_operand;
+            return star && min_prec == Precedence::NONE ? left : syntax_error();
+        }
         Token next = tok_.peek();
         if constexpr (D == Dialect::PostgreSQL) {
             if (next.type == TokenType::TK_DOUBLE_COLON || next.type == TokenType::TK_DOT ||
@@ -288,6 +329,13 @@ public:
         }
         pattern_operand_ = pattern_operand;
 
+        // PostgreSQL comparison operators do not associate (`a = b = c`, `a < b = c`),
+        // and neither does BETWEEN.
+        Precedence previous = Precedence::NONE;
+        TokenType previous_type = TokenType::TK_EOF;
+        ParseChainDepth<D> chain(tok_);
+        size_t run = 0;  // links of the associative run topped by `left`
+        TokenType run_type = TokenType::TK_EOF;  // its operator
         while (true) {
             if (json_xml_restricted_) {
                 bool stop = false;
@@ -311,6 +359,8 @@ public:
                     if (keyword(next, "ILIKE")) {
                         prec = Precedence::PG_PREDICATE;
                         like = true;
+                    } else if (keyword(next, "ISNULL") || keyword(next, "NOTNULL")) {
+                        prec = Precedence::PG_IS;  // postfix null tests
                     } else if (keyword(next, "SIMILAR")) {
                         auto lookahead = tok_; lookahead.skip();
                         if (keyword(lookahead.peek(), "TO")) prec = Precedence::PG_PREDICATE;
@@ -337,23 +387,87 @@ public:
                 // or move "* ANY" outside an addition.
             }
             if (prec <= min_prec) break;
+            if constexpr (D == Dialect::MySQL) {
+                if (mysql_simple_expression && prec < Precedence::COLLATION)
+                    *mysql_simple_expression = false;
+            }
+            if constexpr (D == Dialect::PostgreSQL) {
+                if ((prec == Precedence::PG_COMPARISON && previous == Precedence::PG_COMPARISON) ||
+                    (next.type == TokenType::TK_BETWEEN && previous_type == TokenType::TK_BETWEEN))
+                    return syntax_error();
+            }
+            const auto left_precedence = previous;
+            previous = prec;
+            previous_type = next.type;
+            // A run of one associative operator counts at most
+            // kMaxLeftDeepRun links: a longer one is balanced when it ends.
+            const bool associative = associative_operator(next);
+            bool continues = false;
+            if (run) {
+                continues = associative && next.type == run_type;
+                if (!continues) left = end_run(left, run);
+            }
+            if ((!continues || run < kMaxLeftDeepRun) && !chain.add()) return nullptr;
 
-            left = parse_infix(left, prec);
+            AstNode* const operand = left;
+            left = parse_infix(left, prec, left_precedence);
             if (!left) {
                 operand_error_ = true;
                 return nullptr;
+            }
+            if (!associative) {
+                run = 0;
+            } else if (binary_link(left, operand)) {
+                run = continues ? run + 1 : 1;
+                run_type = next.type;
+            } else {
+                run = 0;
+            }
+            if constexpr (D == Dialect::PostgreSQL) {
+                // `a = ANY (...)` reduces at generic-operator precedence.
+                if (prec == Precedence::PG_COMPARISON && left->first_child &&
+                    left->first_child->next_sibling &&
+                    left->first_child->next_sibling->type == NodeType::NODE_PG_QUANTIFIED_OPERAND)
+                    previous = Precedence::PG_OPERATOR;
             }
             if (require_complete_operands_ && operand_error_) return nullptr;
             next = tok_.peek();
             if constexpr (D == Dialect::PostgreSQL) {
                 if (next.type == TokenType::TK_DOUBLE_COLON) {
-                    left = parse_postfix(left);
+                    left = parse_postfix(end_run(left, run));
                     if (!left) return nullptr;
                     next = tok_.peek();
                 }
             }
         }
 
+        return end_run(left, run);
+    }
+
+    // Operators associative in SQL semantics, in every mode: regrouping a
+    // chain of one changes neither its value nor its text (see balance_run),
+    // and left-to-right short-circuiting is kept. AND, OR, and MySQL's &&
+    // and || (OR, or CONCAT under PIPES_AS_CONCAT). Not arithmetic, which
+    // overflows or rounds at each step, and not PostgreSQL's ||, whose
+    // operand types resolve pairwise (`'a' || 1 || 2` is valid, `1 || 2`
+    // alone is not; array || element): those keep the left-deep shape.
+    static bool associative_operator(const Token& op) {
+        switch (op.type) {
+            case TokenType::TK_AND: case TokenType::TK_OR: return true;
+            case TokenType::TK_DOUBLE_PIPE: case TokenType::TK_MYSQL_LOGICAL_AND: return D == Dialect::MySQL;
+            default: return false;
+        }
+    }
+    // A plain binary node over `operand` and one more operand (not a
+    // quantified ANY/ALL operand): a run link.
+    static bool binary_link(const AstNode* node, const AstNode* operand) {
+        return node->type == NodeType::NODE_BINARY_OP && !node->flags && node->first_child == operand &&
+            operand->next_sibling && !operand->next_sibling->next_sibling &&
+            operand->next_sibling->type != NodeType::NODE_PG_QUANTIFIED_OPERAND;
+    }
+    AstNode* end_run(AstNode* left, size_t& run) {
+        if (run > kMaxLeftDeepRun) left = balance_run(left, run, arena_);
+        run = 0;
         return left;
     }
 
@@ -398,10 +512,13 @@ private:
     Tokenizer<D>& tok_;
     Arena& arena_;
     SubqueryParseCallback<D> subquery_cb_ = nullptr;
-    // Existing callers tolerate partially understood PostgreSQL operators.
-    // VALUES requires complete operands rather than silently dropping an operator.
+    // A failed operand fails the whole expression instead of being dropped.
+    // Always on for PostgreSQL; MySQL callers opt in (VALUES rows, for one).
     bool require_complete_operands_;
+    bool allow_mysql_count_distinct_ = false;
+    bool allow_mysql_expanded_distinct_ = false;
     bool operand_error_ = false;
+    bool star_allowed_ = false;
     bool json_xml_restricted_ = false;
     bool pattern_operand_ = false;
 
@@ -429,8 +546,11 @@ private:
                 type == TokenType::TK_SEMICOLON) return false;
             if (!parentheses && !brackets &&
                 (type == TokenType::TK_COMMA || type == TokenType::TK_RPAREN)) return consumed;
-            if (type == TokenType::TK_LPAREN) ++parentheses;
-            else if (type == TokenType::TK_RPAREN) {
+            if (type == TokenType::TK_LPAREN) {
+                // Nested deeper than the parse can recurse: no modifier, and
+                // scanning on would rescan the nest at every level.
+                if (++parentheses + brackets > tokenizer.depth_left() + 2) return false;
+            } else if (type == TokenType::TK_RPAREN) {
                 if (!parentheses) return false;
                 --parentheses;
             } else if (type == TokenType::TK_LBRACKET) ++brackets;
@@ -494,6 +614,8 @@ private:
                                       keyword(t, "TIMESTAMP");
                 const bool national = keyword(t, "N") && next.type == TokenType::TK_STRING &&
                     t.source.ptr + t.source.len == next.source.ptr && next.source.ptr[0] == '\'';
+                // `BINARY simple_expr`: what can start MySQL's simple_expr.
+                // NOT cannot (`BINARY NOT 1` is a syntax error), `!` can.
                 const bool binary = keyword(t, "BINARY") &&
                     ((mysql_identifier_word(next) && next.type != TokenType::TK_AS) ||
                      next.type == TokenType::TK_STRING ||
@@ -506,8 +628,33 @@ private:
                      next.type == TokenType::TK_NULL || next.type == TokenType::TK_TRUE ||
                      next.type == TokenType::TK_FALSE || next.type == TokenType::TK_CASE ||
                      next.type == TokenType::TK_INTERVAL || next.type == TokenType::TK_NOT);
-                if ((temporal && next.type == TokenType::TK_STRING) || national || binary)
-                    return syntax_error();
+                if (national || (binary && next.type == TokenType::TK_NOT)) return syntax_error();
+                // DATE/TIME/TIMESTAMP 'text': one string token, no introducer
+                // and no concatenation (a second string is an alias). The
+                // server validates the value.
+                if (temporal && next.type == TokenType::TK_STRING) {
+                    tok_.skip();
+                    const Token text = tok_.next_token();
+                    AstNode* node = make_node(arena_, NodeType::NODE_MYSQL_TEMPORAL_LITERAL, t.text);
+                    AstNode* literal = make_node_from_token(arena_, NodeType::NODE_LITERAL_STRING, text);
+                    if (!node || !literal) return syntax_error();
+                    node->add_child(literal);
+                    node->set_source({t.source.ptr,
+                        static_cast<uint32_t>(text.source.ptr + text.source.len - t.source.ptr)});
+                    return node;
+                }
+                // BINARY binds like a unary minus: `BINARY a COLLATE c` is
+                // `BINARY (a COLLATE c)`, `BINARY a + 1` is `(BINARY a) + 1`.
+                if (binary) {
+                    tok_.skip();
+                    AstNode* operand = parse(Precedence::UNARY);
+                    if (!operand) return nullptr;
+                    AstNode* node = make_node(arena_, NodeType::NODE_MYSQL_BINARY_CAST, t.text);
+                    if (!node) return syntax_error();
+                    set_span_through_node_(node, t.source, operand);
+                    node->add_child(operand);
+                    return node;
+                }
             }
         }
         if constexpr (D == Dialect::PostgreSQL) {
@@ -539,10 +686,47 @@ private:
                         NodeType::NODE_LITERAL_BIT : NodeType::NODE_LITERAL_HEX, literal);
                 }
                 // Avoid scanning a complete type for ordinary column references.
-                if (next.type == TokenType::TK_STRING || next.type == TokenType::TK_LPAREN ||
+                // A reserved keyword names no type.
+                if ((next.type == TokenType::TK_STRING || next.type == TokenType::TK_LPAREN ||
                     next.type == TokenType::TK_DOT || keyword(t, "TIMESTAMP") ||
                     keyword(t, "TIME") || keyword(t, "DOUBLE") || keyword(t, "CHARACTER") ||
-                    keyword(t, "CHAR") || keyword(t, "NCHAR") || keyword(t, "NATIONAL") || keyword(t, "BIT")) {
+                    keyword(t, "CHAR") || keyword(t, "NCHAR") || keyword(t, "NATIONAL") || keyword(t, "BIT")) &&
+                    (pg_column_name(t) || pg_type_function_name(t))) {
+                    // `f(...)` and `a.b...` are nearly always a call or a
+                    // column, rarely a typed literal `f(args) 'text'`. Looking
+                    // for the literal first would rescan the rest of
+                    // f(f(f(...))) at every level, so parse the reference and
+                    // look for the literal only when a string follows it.
+                    // Such a name always parses as a reference (the literal's
+                    // modifiers are call arguments), so a failure is final;
+                    // retrying as a literal would double the work per level.
+                    // A name that cannot be called (`numeric(12, 2) '1'`) and
+                    // keyword-led types (`time(3) with time zone '...'`) keep
+                    // the scan.
+                    if (next.type == TokenType::TK_DOT ||
+                        (next.type == TokenType::TK_LPAREN && pg_type_function_name(t) &&
+                         !keyword(t, "TIMESTAMP") && !keyword(t, "TIME") && !keyword(t, "DOUBLE") &&
+                         !keyword(t, "CHARACTER") && !keyword(t, "CHAR") && !keyword(t, "NCHAR") &&
+                         !keyword(t, "NATIONAL") && !keyword(t, "BIT"))) {
+                        const auto saved = tok_;
+                        const bool saved_operand_error = operand_error_;
+                        AstNode* reference = parse_identifier_or_function(t);
+                        if (!reference || tok_.peek().type != TokenType::TK_STRING) return reference;
+                        tok_ = saved;
+                        operand_error_ = saved_operand_error;
+                    }
+                    // Of the keywords that cannot name a function (COALESCE,
+                    // XMLELEMENT, ...) only the built-in type names begin a
+                    // typed literal; the others need no scan.
+                    if (next.type == TokenType::TK_LPAREN && !pg_type_function_name(t) &&
+                        !keyword(t, "BIGINT") && !keyword(t, "BIT") && !keyword(t, "BOOLEAN") &&
+                        !keyword(t, "CHAR") && !keyword(t, "CHARACTER") && !keyword(t, "DEC") &&
+                        !keyword(t, "DECIMAL") && !keyword(t, "DOUBLE") && !keyword(t, "FLOAT") &&
+                        !keyword(t, "INT") && !keyword(t, "INTEGER") && !keyword(t, "INTERVAL") &&
+                        !keyword(t, "JSON") && !keyword(t, "NATIONAL") && !keyword(t, "NCHAR") &&
+                        !keyword(t, "NUMERIC") && !keyword(t, "REAL") && !keyword(t, "SMALLINT") &&
+                        !keyword(t, "TIME") && !keyword(t, "TIMESTAMP") && !keyword(t, "VARCHAR"))
+                        return parse_identifier_or_function(t);
                     auto lookahead = tok_;
                     StringRef type = PgTypeParser(lookahead, scan_type_modifier).parse(false, true, &t);
                     if (!type.empty() && lookahead.peek().type == TokenType::TK_STRING) {
@@ -581,6 +765,10 @@ private:
                 tok_.skip();
                 return make_node_from_token(arena_, NodeType::NODE_LITERAL_STRING, t);
             }
+            case TokenType::TK_UNICODE_STRING: {
+                tok_.skip();
+                return make_node_from_token(arena_, NodeType::NODE_LITERAL_UNICODE_STRING, t);
+            }
             case TokenType::TK_NULL: {
                 tok_.skip();
                 AstNode* node = make_node_from_token(arena_, NodeType::NODE_LITERAL_NULL, t);
@@ -599,10 +787,8 @@ private:
             case TokenType::TK_INTERVAL: {
                 return parse_interval_literal(t);
             }
-            case TokenType::TK_ALL: {
-                if constexpr (D == Dialect::PostgreSQL) return syntax_error();
-                return parse_quantified_subquery(t);
-            }
+            case TokenType::TK_ALL:
+                return syntax_error();
             case TokenType::TK_ASTERISK: {
                 tok_.skip();
                 return make_node(arena_, NodeType::NODE_ASTERISK, t.text);
@@ -653,6 +839,7 @@ private:
                 AstNode* operand = parse(Precedence::UNARY);
                 if (!operand) return nullptr;
                 AstNode* node = make_node(arena_, NodeType::NODE_UNARY_OP, canonical_keyword(t));
+                if (!node) return syntax_error();
                 set_span_through_node_(node, t.source, operand);
                 node->add_child(operand);
                 return node;
@@ -663,6 +850,7 @@ private:
                 AstNode* operand = parse(Precedence::UNARY);
                 if (!operand) return nullptr;
                 AstNode* node = make_node(arena_, NodeType::NODE_UNARY_OP, canonical_keyword(t));
+                if (!node) return syntax_error();
                 set_span_through_node_(node, t.source, operand);
                 node->add_child(operand);
                 return node;
@@ -672,6 +860,7 @@ private:
                 AstNode* operand = parse(Precedence::NOT);
                 if (!operand) return nullptr;
                 AstNode* node = make_node(arena_, NodeType::NODE_UNARY_OP, canonical_keyword(t));
+                if (!node) return syntax_error();
                 set_span_through_node_(node, t.source, operand);
                 node->add_child(operand);
                 return node;
@@ -692,12 +881,14 @@ private:
                     if (D == Dialect::PostgreSQL || require_complete_operands_) return syntax_error();
                     // Legacy MySQL fallback.
                     AstNode* node = make_node(arena_, NodeType::NODE_SUBQUERY);
+                    if (!node) return syntax_error();
                     node->flags = 1;
                     skip_to_matching_paren();
                     return node;
                 }
                 if (D == Dialect::PostgreSQL || require_complete_operands_) return syntax_error();
                 AstNode* node = make_node(arena_, NodeType::NODE_SUBQUERY);
+                if (!node) return syntax_error();
                 node->flags = 1;
                 return node;
             }
@@ -715,10 +906,11 @@ private:
                     AstNode* tuple = make_node(arena_, NodeType::NODE_TUPLE, t.text);
                     if (!tuple) return syntax_error();
                     if (tok_.peek().type != TokenType::TK_RPAREN) {
+                        ChildList tuple_children(tuple);
                         while (true) {
                             AstNode* elem = parse();
                             if (D == Dialect::MySQL && !elem && require_complete_operands_) return syntax_error();
-                            if (elem) tuple->add_child(elem);
+                            if (elem) tuple_children.add(elem);
                             if (tok_.peek().type == TokenType::TK_COMMA) tok_.skip();
                             else break;
                         }
@@ -755,16 +947,19 @@ private:
                 }
                 AstNode* expr = parse();
                 if (D == Dialect::MySQL && !expr && require_complete_operands_) return syntax_error();
+                if (D == Dialect::PostgreSQL && (!expr || expr->type == NodeType::NODE_ASTERISK))
+                    return syntax_error();
                 if (tok_.peek().type == TokenType::TK_COMMA) {
                     // Tuple: (expr, expr, ...)
                     AstNode* tuple = make_node(arena_, NodeType::NODE_TUPLE);
                     if (!tuple) return syntax_error();
                     if (expr) tuple->add_child(expr);
+                    ChildList tuple_children(tuple);
                     while (tok_.peek().type == TokenType::TK_COMMA) {
                         tok_.skip();
                         AstNode* elem = parse();
                         if (D == Dialect::MySQL && !elem && require_complete_operands_) return syntax_error();
-                        if (elem) tuple->add_child(elem);
+                        if (elem) tuple_children.add(elem);
                     }
                     if (D == Dialect::MySQL && require_complete_operands_ && tok_.peek().type != TokenType::TK_RPAREN)
                         return syntax_error();
@@ -827,6 +1022,7 @@ private:
         tok_.skip();
         AstNode* order = make_node(arena_, NodeType::NODE_AGGREGATE_ORDER_BY);
         if (!order) return syntax_error();
+        ChildList order_children(order);
         while (true) {
             AstNode* value = parse_complete();
             if (!value || value->type == NodeType::NODE_ASTERISK) return syntax_error();
@@ -857,7 +1053,7 @@ private:
                 if (!nulls) return syntax_error();
                 item->add_child(nulls);
             }
-            order->add_child(item);
+            order_children.add(item);
             if (tok_.peek().type != TokenType::TK_COMMA) break;
             tok_.skip();
         }
@@ -889,7 +1085,10 @@ private:
     StringRef canonical_function_name(StringRef source, bool qualified) {
         if constexpr (D == Dialect::MySQL) return arena_.allocate_upper(source);
         if (!qualified) {
-            if (source.len && source.ptr[0] == '"') return source;
+            // Quoted and U&"..." names keep their spelling.
+            if (source.len && (source.ptr[0] == '"' ||
+                (source.len > 2 && (source.ptr[0] == 'U' || source.ptr[0] == 'u') && source.ptr[1] == '&')))
+                return source;
             return arena_.allocate_lower(source);
         }
         // Qualified function names may mix quoted and unquoted components.
@@ -1050,6 +1249,33 @@ private:
                      keyword(name_token, "GREATEST") || keyword(name_token, "LEAST") ||
                      keyword(name_token, "GROUPING") || keyword(name_token, "SUBSTRING"));
                 if (!pg_type_function_name(name_token) && !special_list) return syntax_error();
+                // COALESCE, NULLIF, GREATEST, LEAST and GROUPING take a plain,
+                // nonempty expression list (NULLIF exactly two): no `*`,
+                // DISTINCT, ORDER BY, named or VARIADIC arguments, and no
+                // window or filter clause.
+                if (special_list && !keyword(name_token, "SUBSTRING")) {
+                    tok_.skip();  // consume (
+                    const StringRef canonical = canonical_function_name(function_name, false);
+                    AstNode* func = canonical.empty() ? nullptr :
+                        make_node(arena_, NodeType::NODE_FUNCTION_CALL, canonical);
+                    if (!func) return syntax_error();
+                    std::size_t count = 0;
+                    ChildList func_children(func);
+                    while (true) {
+                        AstNode* arg = parse_complete();
+                        if (!arg || arg->type == NodeType::NODE_ASTERISK) return syntax_error();
+                        func_children.add(arg);
+                        ++count;
+                        if (tok_.peek().type != TokenType::TK_COMMA) break;
+                        tok_.skip();
+                    }
+                    if (tok_.peek().type != TokenType::TK_RPAREN ||
+                        (keyword(name_token, "NULLIF") && count != 2)) return syntax_error();
+                    const Token close = tok_.next_token();
+                    func->set_source(StringRef{function_name.ptr,
+                        static_cast<uint32_t>(close.source.ptr + close.source.len - function_name.ptr)});
+                    return func;
+                }
             }
             tok_.skip();  // consume (
             const StringRef function_source = function_name;
@@ -1069,17 +1295,63 @@ private:
                         return syntax_error();
                 }
             }
+            if constexpr (D == Dialect::MySQL) {
+                if (allow_mysql_expanded_distinct_ && tok_.peek().type == TokenType::TK_DISTINCT &&
+                    !qualified_function && name_token.source.ptr == name_token.text.ptr &&
+                    (keyword(name_token, "COUNT") || keyword(name_token, "SUM") ||
+                     keyword(name_token, "AVG") || keyword(name_token, "MIN") || keyword(name_token, "MAX"))) {
+                    tok_.skip();
+                    func->flags |= FLAG_FUNCTION_DISTINCT;
+                    if (tok_.peek().type == TokenType::TK_RPAREN || tok_.peek().type == TokenType::TK_ASTERISK)
+                        return syntax_error();
+                }
+            }
             // Parse argument list
             if (tok_.peek().type != TokenType::TK_RPAREN) {
+                ChildList func_children(func);
                 while (true) {
+                    const bool saved_operand_error = operand_error_;
+                    // `f(*)`, not for COALESCE and the other special lists.
+                    if (tok_.peek().type == TokenType::TK_ASTERISK &&
+                        (D == Dialect::MySQL || pg_type_function_name(name_token) || qualified_function))
+                        allow_star();
                     AstNode* arg = parse_argument(D == Dialect::PostgreSQL);
+                    if (!arg && D == Dialect::MySQL && allow_mysql_count_distinct_ &&
+                        !(func->flags & FLAG_FUNCTION_DISTINCT) &&
+                        func->first_child == nullptr && tok_.peek().type == TokenType::TK_DISTINCT &&
+                        !qualified_function && keyword(name_token, "COUNT") &&
+                        name_token.source.ptr == name_token.text.ptr) {
+                        operand_error_ = saved_operand_error;
+                        tok_.skip();
+                        func->flags |= FLAG_FUNCTION_DISTINCT;
+                        if (tok_.peek().type == TokenType::TK_RPAREN ||
+                            tok_.peek().type == TokenType::TK_ASTERISK)
+                            return syntax_error();
+                        arg = parse_complete();
+                        if (!arg) return syntax_error();
+                        bool direct_source = false;
+                        if (arg->type == NodeType::NODE_IDENTIFIER || arg->type == NodeType::NODE_COLUMN_REF)
+                            direct_source = !arg->first_child;
+                        else if (arg->type == NodeType::NODE_QUALIFIED_NAME && arg->first_child != nullptr) {
+                            direct_source = true;
+                            for (auto* child = arg->first_child; child; child = child->next_sibling) {
+                                if (child->type != NodeType::NODE_IDENTIFIER || child->first_child) {
+                                    direct_source = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!direct_source) return syntax_error();
+                        if (tok_.peek().type == TokenType::TK_COMMA) return syntax_error();
+                        if (tok_.peek().type != TokenType::TK_RPAREN) return syntax_error();
+                    }
                     if (!arg) return syntax_error();
                     if constexpr (D == Dialect::PostgreSQL) {
                         if (arg->type == NodeType::NODE_PG_VARIADIC_ARGUMENT &&
                             ((func->flags & (FLAG_FUNCTION_DISTINCT | FLAG_FUNCTION_ALL)) ||
                              !pg_type_function_name(name_token))) return syntax_error();
                     }
-                    if (arg) func->add_child(arg);
+                    if (arg) func_children.add(arg);
                     if constexpr (D == Dialect::PostgreSQL) {
                         if (arg && arg->type == NodeType::NODE_ASTERISK &&
                             (func->first_child != arg || tok_.peek().type != TokenType::TK_RPAREN))
@@ -1091,6 +1363,11 @@ private:
                         break;
                     }
                 }
+            }
+            if constexpr (D == Dialect::MySQL) {
+                if (allow_mysql_expanded_distinct_ && (func->flags & FLAG_FUNCTION_DISTINCT) &&
+                    !keyword(name_token, "COUNT") && func->first_child && func->first_child->next_sibling)
+                    return syntax_error();
             }
             if constexpr (D == Dialect::PostgreSQL) {
                 if (tok_.peek().type == TokenType::TK_ORDER) {
@@ -1134,6 +1411,7 @@ private:
                         return syntax_error();
                     tok_.skip();
                     AstNode* filter = make_node(arena_, NodeType::NODE_AGGREGATE_FILTER);
+                    if (!filter) return syntax_error();
                     filter->add_child(func);
                     filter->add_child(predicate);
                     func = filter;
@@ -1146,6 +1424,13 @@ private:
             return func;
         }
 
+        if constexpr (D == Dialect::PostgreSQL) {
+            // A column reference starts with a ColId: no reserved or
+            // type/function-name keyword, except the SQL value functions
+            // spelled as bare keywords.
+            if (!pg_column_name(name_token) && !pg_sql_value_function(name_token))
+                return syntax_error();
+        }
         // Check for qualified name: table.column
         if (tok_.peek().type == TokenType::TK_DOT) {
             tok_.skip();  // consume dot
@@ -1193,6 +1478,18 @@ private:
         return col_ref;
     }
 
+    // CURRENT_DATE, USER and the other keyword-spelled SQL value functions.
+    static bool pg_sql_value_function(const Token& token) {
+        if (token.source.ptr != token.text.ptr) return false;
+        static constexpr const char* names[] = {
+            "CURRENT_CATALOG", "CURRENT_DATE", "CURRENT_ROLE", "CURRENT_SCHEMA", "CURRENT_TIME",
+            "CURRENT_TIMESTAMP", "CURRENT_USER", "LOCALTIME", "LOCALTIMESTAMP", "SESSION_USER",
+            "SYSTEM_USER", "USER"};
+        for (const char* name : names)
+            if (keyword(token, name)) return true;
+        return false;
+    }
+
     AstNode* parse_mysql_charset_literal() {
         const Token introducer = tok_.next_token();
         auto* node = make_node(arena_, NodeType::NODE_MYSQL_CHARSET_LITERAL, introducer.source);
@@ -1204,13 +1501,14 @@ private:
             (value.source.ptr[1] == 'X' || value.source.ptr[1] == 'B')) return syntax_error();
         if (!text && value.type != TokenType::TK_HEX_LITERAL && value.type != TokenType::TK_BIT_LITERAL)
             return syntax_error();
+        ChildList node_children(node);
         do {
             tok_.skip();
             auto kind = text ? NodeType::NODE_LITERAL_STRING : value.type == TokenType::TK_HEX_LITERAL ?
                 NodeType::NODE_LITERAL_HEX : NodeType::NODE_LITERAL_BIT;
             auto* literal = make_node_from_token(arena_, kind, value);
             if (!literal) return syntax_error();
-            node->add_child(literal);
+            node_children.add(literal);
             value = tok_.peek();
         } while (text && value.type == TokenType::TK_STRING);
         return node;
@@ -1296,6 +1594,7 @@ private:
         if (grouped) tok_.skip();
         auto* columns = make_node(arena_, NodeType::NODE_MYSQL_MATCH_COLUMNS);
         if (!columns) return syntax_error();
+        ChildList columns_children(columns);
         do {
             Token name = tok_.next_token();
             if (!mysql_identifier_token(name)) return syntax_error();
@@ -1307,6 +1606,7 @@ private:
                 if (!qualified) return syntax_error();
                 qualified->add_child(column);
                 unsigned parts = 1;
+                ChildList qualified_children(qualified);
                 do {
                     tok_.skip();
                     Token part = tok_.next_token();
@@ -1314,11 +1614,11 @@ private:
                     auto* item = make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, part,
                         token_was_delimited_(part) ? FLAG_IDENT_DELIMITED : 0);
                     if (!item) return syntax_error();
-                    qualified->add_child(item);
+                    qualified_children.add(item);
                 } while (tok_.peek().type == TokenType::TK_DOT);
                 column = qualified;
             }
-            columns->add_child(column);
+            columns_children.add(column);
             if (tok_.peek().type != TokenType::TK_COMMA) break;
             tok_.skip();
         } while (true);
@@ -1371,6 +1671,7 @@ private:
             tok_.skip();
             node->flags |= FLAG_FUNCTION_DISTINCT;
         }
+        ChildList node_children(node);
         do {
             auto* arg = parse_complete();
             if (!arg || arg->type == NodeType::NODE_ASTERISK) return syntax_error();
@@ -1379,7 +1680,7 @@ private:
                     if (!(part->flags & FLAG_IDENT_DELIMITED) && part->value().equals_ci("*", 1))
                         return syntax_error();
             }
-            node->add_child(arg);
+            node_children.add(arg);
             if (tok_.peek().type != TokenType::TK_COMMA) break;
             tok_.skip();
         } while (true);
@@ -1413,6 +1714,7 @@ private:
         auto* node = make_node(arena_, NodeType::NODE_MYSQL_JSON_AGGREGATE, name.source);
         if (!node) return syntax_error();
         // MySQL in_sum_expr permits ALL independently before each operand.
+        ChildList node_children(node);
         for (unsigned i = 0; i < (array ? 1u : 2u); ++i) {
             if (i) {
                 if (tok_.peek().type != TokenType::TK_COMMA) return syntax_error();
@@ -1428,7 +1730,7 @@ private:
                 argument->add_child(value);
                 value = argument;
             }
-            node->add_child(value);
+            node_children.add(value);
         }
         // MySQL 9.7 adds the null clause to JSON_ARRAYAGG only.
         if (array && (keyword(tok_.peek(), "NULL") || keyword(tok_.peek(), "ABSENT"))) {
@@ -1465,11 +1767,10 @@ private:
     // surrounded by backticks (MySQL) or double quotes (PostgreSQL).
     // Uses lookback against the tokenizer's input buffer so the check is
     // safe even when t.text starts at the very beginning of input.
-    bool token_was_delimited_(const Token& t) const {
-        if (t.type != TokenType::TK_IDENTIFIER) return false;
-        if (!t.text.ptr || t.text.ptr <= tok_.input_begin()) return false;
-        char prev = *(t.text.ptr - 1);
-        return prev == '`' || prev == '"';
+    // A delimited identifier's text is not its source: `name`, "name" and
+    // PostgreSQL U&"name".
+    static bool token_was_delimited_(const Token& t) {
+        return t.type == TokenType::TK_IDENTIFIER && t.text.ptr && t.source.ptr != t.text.ptr;
     }
 
     // Infix precedence for a token type.
@@ -1531,7 +1832,7 @@ private:
         }
     }
 
-    AstNode* parse_infix(AstNode* left, Precedence prec) {
+    AstNode* parse_infix(AstNode* left, Precedence prec, Precedence left_precedence) {
         if constexpr (D == Dialect::PostgreSQL) {
             const Token next = tok_.peek();
             if (next.type == TokenType::TK_LIKE ||
@@ -1546,6 +1847,16 @@ private:
                 }
             }
             if (next.type == TokenType::TK_IDENTIFIER && keyword(next, "OPERATOR")) return parse_qualified_operator(left);
+            // x ISNULL and x NOTNULL: IS NULL and IS NOT NULL.
+            if (next.type == TokenType::TK_IDENTIFIER && (keyword(next, "ISNULL") || keyword(next, "NOTNULL"))) {
+                if (left->type == NodeType::NODE_ASTERISK) return syntax_error();
+                tok_.skip();
+                AstNode* node = make_node(arena_, keyword(next, "ISNULL") ? NodeType::NODE_IS_NULL
+                                                                          : NodeType::NODE_IS_NOT_NULL);
+                if (!node) return syntax_error();
+                node->add_child(left);
+                return node;
+            }
             if (next.type == TokenType::TK_IDENTIFIER && keyword(next, "AT")) {
                 if (left->type == NodeType::NODE_ASTERISK) return syntax_error();
                 tok_.skip();
@@ -1584,6 +1895,7 @@ private:
                         span.len = static_cast<uint32_t>(field.source.ptr + field.source.len - span.ptr);
                     }
                     AstNode* node = make_node(arena_, NodeType::NODE_BINARY_OP, StringRef{"COLLATE", 7}, FLAG_PG_OPERATOR);
+                    if (!node) return syntax_error();
                     node->add_child(left);
                     node->add_child(make_node(arena_, NodeType::NODE_TYPE_NAME, span));
                     return node;
@@ -1608,6 +1920,7 @@ private:
                     AstNode* in_node = parse_in(left);
                     // Wrap in NOT
                     AstNode* not_node = make_node(arena_, NodeType::NODE_UNARY_OP, canonical_keyword(op));
+                    if (!not_node) return syntax_error();
                     not_node->add_child(in_node);
                     return not_node;
                 }
@@ -1615,18 +1928,31 @@ private:
                     tok_.skip();
                     AstNode* between_node = parse_between(left);
                     AstNode* not_node = make_node(arena_, NodeType::NODE_UNARY_OP, canonical_keyword(op));
+                    if (!not_node) return syntax_error();
                     not_node->add_child(between_node);
                     return not_node;
                 }
                 if (actual_op.type == TokenType::TK_LIKE ||
                     actual_op.type == TokenType::TK_REGEXP) {
                     tok_.skip();
+                    bool simple_pattern = true;
+                    auto* simple_operand = D == Dialect::MySQL && actual_op.type == TokenType::TK_LIKE
+                        ? &simple_pattern : nullptr;
                     AstNode* right = D == Dialect::PostgreSQL && quantifier(tok_.peek())
-                        ? parse_quantified_operand() : parse(prec);
+                        ? parse_quantified_operand() : parse(prec, simple_operand);
+                    if constexpr (D == Dialect::MySQL) {
+                        if (actual_op.type == TokenType::TK_LIKE && keyword(tok_.peek(), "ESCAPE")) {
+                            if (!simple_pattern || left_precedence == Precedence::COMPARISON)
+                                return syntax_error();
+                            return parse_mysql_like_escape(left, right, true);
+                        }
+                    }
                     AstNode* like_node = make_node(arena_, NodeType::NODE_BINARY_OP, canonical_keyword(actual_op));
+                    if (!like_node) return syntax_error();
                     like_node->add_child(left);
                     if (right) like_node->add_child(right);
                     AstNode* not_node = make_node(arena_, NodeType::NODE_UNARY_OP, canonical_keyword(op));
+                    if (!not_node) return syntax_error();
                     not_node->add_child(like_node);
                     return not_node;
                 }
@@ -1662,6 +1988,7 @@ private:
                     tok_.skip();
                     NodeType nt = is_not ? NodeType::NODE_IS_NOT_NULL : NodeType::NODE_IS_NULL;
                     AstNode* node = make_node(arena_, nt);
+                    if (!node) return syntax_error();
                     node->add_child(left);
                     return node;
                 }
@@ -1670,6 +1997,7 @@ private:
                     Token val = tok_.next_token();
                     AstNode* node = make_node(arena_, NodeType::NODE_BINARY_OP,
                         is_not ? StringRef{"IS NOT", 6} : StringRef{"IS", 2});
+                    if (!node) return syntax_error();
                     node->add_child(left);
                     node->add_child(make_node(arena_, NodeType::NODE_LITERAL_INT, val.text));
                     return node;
@@ -1691,9 +2019,29 @@ private:
                 const bool pg_operator = D == Dialect::PostgreSQL &&
                     ((op.type == TokenType::TK_PG_OPERATOR && !op.text.equals_ci("||", 2)) ||
                      op.type == TokenType::TK_CARET);
-                AstNode* right = D == Dialect::PostgreSQL && quantifiable_operator(op.type) && quantifier(tok_.peek())
-                    ? parse_quantified_operand() : D == Dialect::PostgreSQL ? parse_complete(prec) : parse(prec);
-                if (!right) return D == Dialect::PostgreSQL ? syntax_error() : (require_complete_operands_ ? nullptr : left);
+                bool quantified = false;
+                if constexpr (D == Dialect::MySQL)
+                    quantified = mysql_comparison_operator(op.type) && quantifier(tok_.peek());
+                else
+                    quantified = quantifiable_operator(op.type) && quantifier(tok_.peek());
+                bool simple_pattern = true;
+                AstNode* right = quantified ? parse_quantified_operand()
+                    : D == Dialect::PostgreSQL ? parse_complete(prec)
+                    : parse(prec, op.type == TokenType::TK_LIKE ? &simple_pattern : nullptr);
+                if (!right) {
+                    if (quantified || D == Dialect::PostgreSQL) return syntax_error();
+                    return require_complete_operands_ ? nullptr : left;
+                }
+                if constexpr (D == Dialect::MySQL) {
+                    if (op.type == TokenType::TK_LIKE && !quantified && keyword(tok_.peek(), "ESCAPE")) {
+                        // The comparison parser puts a preceding comparison
+                        // on the left. Do not rewrite that into a parenthesized
+                        // LIKE operand; MySQL can bind it differently.
+                        if (!simple_pattern || left_precedence == Precedence::COMPARISON)
+                            return syntax_error();
+                        return parse_mysql_like_escape(left, right, false);
+                    }
+                }
                 AstNode* node = make_node(arena_, NodeType::NODE_BINARY_OP, canonical_keyword(op),
                     pg_operator ? FLAG_PG_OPERATOR : 0);
                 if (!node) return syntax_error();
@@ -1704,13 +2052,68 @@ private:
         }
     }
 
+    AstNode* parse_mysql_like_escape(AstNode* left, AstNode* pattern, bool negated) {
+        tok_.skip();
+        // MySQL's escape operand is a simple expression. A parenthesized
+        // expression may contain arithmetic; a bare infix operator cannot
+        // follow an escaped LIKE predicate.
+        AstNode* escape = parse_complete(Precedence::COLLATION);
+        const auto next = tok_.peek().type;
+        if (!left || !pattern || pattern->type == NodeType::NODE_ASTERISK ||
+            !escape || escape->type == NodeType::NODE_ASTERISK ||
+            infix_precedence(next) > Precedence::COMPARISON)
+            return syntax_error();
+        // These predicates take a bit expression on the left. A LIKE
+        // predicate qualifies only when parenthesized.
+        switch (next) {
+            case TokenType::TK_LIKE: case TokenType::TK_REGEXP:
+            case TokenType::TK_BETWEEN: case TokenType::TK_IN:
+            case TokenType::TK_SOUNDS: case TokenType::TK_MEMBER:
+            case TokenType::TK_NOT:
+                return syntax_error();
+            default:
+                break;
+        }
+        AstNode* node = make_node(arena_, NodeType::NODE_MYSQL_LIKE_ESCAPE,
+            negated ? StringRef{"NOT LIKE", 8} : StringRef{"LIKE", 4});
+        if (!node) return syntax_error();
+        node->add_child(left);
+        node->add_child(pattern);
+        node->add_child(escape);
+        return node;
+    }
+
     // IN (value_list) or IN (subquery)
     AstNode* parse_in(AstNode* left) {
         AstNode* node = make_node(arena_, NodeType::NODE_IN_LIST);
         if (!node) return syntax_error();
         node->add_child(left);
-        if (tok_.peek().type == TokenType::TK_LPAREN) {
+        if constexpr (D == Dialect::PostgreSQL) {
+            // IN ( query ) or IN ( expr [, ...] ): a nonempty list of complete
+            // expressions in parentheses.
+            if (tok_.peek().type != TokenType::TK_LPAREN) return syntax_error();
             tok_.skip();
+            if (starts_query(tok_)) {
+                AstNode* sq = parse_subquery_inner();
+                if (!sq) return nullptr;
+                node->add_child(sq);
+                return node;
+            }
+            AstNode* tail = left;
+            while (true) {
+                AstNode* val = parse_complete();
+                if (!val || val->type == NodeType::NODE_ASTERISK) return syntax_error();
+                tail->next_sibling = val;
+                tail = val;
+                if (tok_.peek().type != TokenType::TK_COMMA) break;
+                tok_.skip();
+            }
+            if (tok_.peek().type != TokenType::TK_RPAREN) return syntax_error();
+            tok_.skip();
+            return node;
+        }
+        if (tok_.peek().type == TokenType::TK_LPAREN) {
+            const auto open = tok_.next_token();
             if (starts_query(tok_)) {
                 AstNode* sq = parse_subquery_inner();
                 if (!sq) return nullptr;
@@ -1719,19 +2122,26 @@ private:
                 // Expression roots are single, unattached nodes. Keep the tail
                 // locally so appending N IN-list values takes O(N), not O(N^2).
                 AstNode* tail = left;
+                bool complete = true;
                 while (true) {
                     AstNode* val = parse();
                     if (val) {
                         tail->next_sibling = val;
                         tail = val;
-                    }
+                    } else complete = false;
                     if (tok_.peek().type == TokenType::TK_COMMA) {
                         tok_.skip();
                     } else {
                         break;
                     }
                 }
-                if (tok_.peek().type == TokenType::TK_RPAREN) tok_.skip();
+                if (tok_.peek().type == TokenType::TK_RPAREN) {
+                    tok_.skip();
+                    // This node's source covers the parenthesized operand list.
+                    if (complete)
+                        node->set_source({open.source.ptr,
+                            static_cast<uint32_t>(tok_.consumed_token_end() - open.source.ptr)});
+                }
             }
         }
         return node;
@@ -1747,6 +2157,7 @@ private:
         }
         AstNode* right = parse(prec);
         AstNode* node = make_node(arena_, NodeType::NODE_BINARY_OP, op_text);
+        if (!node) return syntax_error();
         node->add_child(left);
         if (right) node->add_child(right);
         return node;
@@ -1766,9 +2177,10 @@ private:
             tok_.skip();
             AstNode* tuple = make_node(arena_, NodeType::NODE_TUPLE);
             if (tok_.peek().type != TokenType::TK_RPAREN) {
+                ChildList tuple_children(tuple);
                 while (true) {
                     AstNode* elem = parse();
-                    if (elem) tuple->add_child(elem);
+                    if (elem) tuple_children.add(elem);
                     if (tok_.peek().type == TokenType::TK_COMMA) tok_.skip();
                     else break;
                 }
@@ -1780,6 +2192,7 @@ private:
         }
 
         AstNode* node = make_node(arena_, NodeType::NODE_BINARY_OP, op_text);
+        if (!node) return syntax_error();
         node->add_child(left);
         if (right) node->add_child(right);
         return node;
@@ -1788,13 +2201,15 @@ private:
     // BETWEEN low AND high
     AstNode* parse_between(AstNode* left) {
         AstNode* node = make_node(arena_, NodeType::NODE_BETWEEN);
+        if (!node) return syntax_error();
         node->add_child(left);
+        // x BETWEEN low AND high: both bounds and the AND are required.
         AstNode* low = parse(Precedence::COMPARISON);
+        if (!low || tok_.peek().type != TokenType::TK_AND) return syntax_error();
         node->add_child(low);
-        if (tok_.peek().type == TokenType::TK_AND) {
-            tok_.skip();
-        }
+        tok_.skip();
         AstNode* high = parse(Precedence::COMPARISON);
+        if (!high) return syntax_error();
         node->add_child(high);
         return node;
     }
@@ -1872,13 +2287,13 @@ private:
         return node;
     }
 
-    static bool restricted_scalar(const AstNode* expression) {
-        if (!expression || expression->type == NodeType::NODE_ASTERISK) return false;
-        if (expression->type == NodeType::NODE_UNARY_OP && expression->value().equals_ci("NOT", 3)) return false;
-        if (expression->type == NodeType::NODE_UNARY_OP || expression->type == NodeType::NODE_BINARY_OP)
-            for (const AstNode* child = expression->first_child; child; child = child->next_sibling)
-                if (!restricted_scalar(child)) return false;
-        return true;
+    static bool restricted_scalar(const AstNode* root) {
+        return root && walk_subtree(root, [](const AstNode* expression, const AstNode*) {
+            if (expression->type == NodeType::NODE_ASTERISK) return WalkStep::Stop;
+            if (expression->type == NodeType::NODE_UNARY_OP && expression->value().equals_ci("NOT", 3)) return WalkStep::Stop;
+            return expression->type == NodeType::NODE_UNARY_OP || expression->type == NodeType::NODE_BINARY_OP
+                ? WalkStep::Into : WalkStep::Over;
+        });
     }
 
     AstNode* parse_position() {
@@ -1929,11 +2344,12 @@ private:
         AstNode* node = make_node(arena_, NodeType::NODE_PG_OVERLAY, {}, 1);
         if (!node) return syntax_error();
         if (tok_.peek().type != TokenType::TK_RPAREN) {
+            ChildList node_children(node);
             while (true) {
                 AstNode* value = parse_argument(true);
                 if (!value || value->type == NodeType::NODE_ASTERISK ||
                     value->type == NodeType::NODE_PG_VARIADIC_ARGUMENT) return syntax_error();
-                node->add_child(value);
+                node_children.add(value);
                 if (tok_.peek().type != TokenType::TK_COMMA) break;
                 tok_.skip();
             }
@@ -1963,11 +2379,12 @@ private:
             if (!first || first->type == NodeType::NODE_ASTERISK) return syntax_error();
             node->add_child(first);
         }
+        ChildList node_children(node);
         while (tok_.peek().type == TokenType::TK_COMMA) {
             tok_.skip();
             AstNode* next = parse_complete();
             if (!next || next->type == NodeType::NODE_ASTERISK) return syntax_error();
-            node->add_child(next);
+            node_children.add(next);
         }
         if (tok_.peek().type != TokenType::TK_RPAREN) return syntax_error();
         tok_.skip();
@@ -1980,7 +2397,10 @@ private:
         const bool interval_field = keyword(field, "YEAR") || keyword(field, "MONTH") ||
             keyword(field, "DAY") || keyword(field, "HOUR") || keyword(field, "MINUTE") ||
             keyword(field, "SECOND");
-        if (field.type != TokenType::TK_IDENTIFIER && field.type != TokenType::TK_STRING && !interval_field)
+        // extract_arg: an identifier that is no keyword, one of the interval
+        // field keywords, or a string constant.
+        if ((field.type != TokenType::TK_IDENTIFIER && field.type != TokenType::TK_STRING && !interval_field) ||
+            (field.type == TokenType::TK_IDENTIFIER && !interval_field && pg_keyword(field)))
             return syntax_error();
         tok_.skip();
         if (tok_.peek().type != TokenType::TK_FROM) return syntax_error();
@@ -2098,6 +2518,12 @@ private:
         return keyword(token, "ANY") || keyword(token, "ALL") || keyword(token, "SOME");
     }
 
+    static bool mysql_comparison_operator(TokenType type) {
+        return type == TokenType::TK_EQUAL || type == TokenType::TK_NOT_EQUAL ||
+            type == TokenType::TK_LESS || type == TokenType::TK_GREATER ||
+            type == TokenType::TK_LESS_EQUAL || type == TokenType::TK_GREATER_EQUAL;
+    }
+
     static bool quantifiable_operator(TokenType type) {
         switch (type) {
             case TokenType::TK_PG_OPERATOR: case TokenType::TK_PLUS: case TokenType::TK_MINUS:
@@ -2114,9 +2540,12 @@ private:
         if (tok_.peek().type != TokenType::TK_LPAREN) return syntax_error();
         tok_.skip();
         bool query = starts_query(tok_);
+        if constexpr (D == Dialect::MySQL) {
+            if (!query) return syntax_error();
+        }
         AstNode* value = nullptr;
         if (query) {
-            if (!subquery_cb_) return syntax_error();
+            if (D == Dialect::PostgreSQL && !subquery_cb_) return syntax_error();
             value = parse_subquery_inner();
         } else {
             value = parse_complete();
@@ -2129,21 +2558,6 @@ private:
         if (!node) return syntax_error();
         node->add_child(value);
         return node;
-    }
-
-    AstNode* parse_quantified_subquery(const Token& quantifier) {
-        tok_.skip();
-        if (tok_.peek().type == TokenType::TK_LPAREN) {
-            tok_.skip();
-            if (starts_query(tok_)) {
-                const char* close = skip_to_matching_paren();
-                const char* end = close ? close + 1 : tok_.input_end();
-                return make_node(arena_, NodeType::NODE_IDENTIFIER,
-                    StringRef{quantifier.text.ptr,
-                        static_cast<uint32_t>(end - quantifier.text.ptr)});
-            }
-        }
-        return make_node(arena_, NodeType::NODE_IDENTIFIER, quantifier.text);
     }
 
     // CASE [expr] WHEN ... THEN ... [ELSE ...] END
@@ -2161,17 +2575,18 @@ private:
             if (tok_.peek().type != TokenType::TK_WHEN) return syntax_error();
         }
         // WHEN ... THEN ... pairs
+        ChildList node_children(node);
         while (tok_.peek().type == TokenType::TK_WHEN) {
             tok_.skip();
             AstNode* when_expr = D == Dialect::PostgreSQL ? parse_complete() : parse();
             if (D == Dialect::PostgreSQL || require_complete_operands_) {
                 if (!when_expr || tok_.peek().type != TokenType::TK_THEN) return syntax_error();
             }
-            if (when_expr) node->add_child(when_expr);
+            if (when_expr) node_children.add(when_expr);
             if (tok_.peek().type == TokenType::TK_THEN) tok_.skip();
             AstNode* then_expr = D == Dialect::PostgreSQL ? parse_complete() : parse();
             if (D == Dialect::PostgreSQL || require_complete_operands_) { if (!then_expr) return syntax_error(); }
-            if (then_expr) node->add_child(then_expr);
+            if (then_expr) node_children.add(then_expr);
         }
         // Optional ELSE
         if (tok_.peek().type == TokenType::TK_ELSE) {
@@ -2189,39 +2604,55 @@ private:
     }
 
     // ARRAY[val, val, ...] constructor
+    // ARRAY[...] or ARRAY(subquery); only PostgreSQL reaches this (ARRAY is
+    // a MySQL identifier or function name).
     AstNode* parse_array_constructor() {
-        if constexpr (D == Dialect::PostgreSQL) {
-            if (tok_.peek().type == TokenType::TK_LPAREN) {
-                tok_.skip();
-                if (!starts_query(tok_) || !subquery_cb_) return syntax_error();
-                AstNode* query = parse_subquery_inner();
-                if (!query) return syntax_error();
-                AstNode* array = make_node(arena_, NodeType::NODE_PG_ARRAY_QUERY);
-                if (!array) return syntax_error();
-                array->add_child(query);
-                return array;
-            }
-            if (tok_.peek().type != TokenType::TK_LBRACKET) return syntax_error();
-        }
-        AstNode* arr = make_node(arena_, NodeType::NODE_ARRAY_CONSTRUCTOR);
-        if (!arr) return syntax_error();
-        if (tok_.peek().type == TokenType::TK_LBRACKET) {
+        if (tok_.peek().type == TokenType::TK_LPAREN) {
             tok_.skip();
-            if (tok_.peek().type != TokenType::TK_RBRACKET) {
-                while (true) {
-                    AstNode* elem = D == Dialect::PostgreSQL ? parse_complete() : parse();
-                    if constexpr (D == Dialect::PostgreSQL) { if (!elem) return syntax_error(); }
-                    if (elem) arr->add_child(elem);
-                    if (tok_.peek().type == TokenType::TK_COMMA) tok_.skip();
-                    else break;
-                }
-            }
-            if constexpr (D == Dialect::PostgreSQL) {
-                if (tok_.peek().type != TokenType::TK_RBRACKET) return syntax_error();
-            }
-            if (tok_.peek().type == TokenType::TK_RBRACKET) tok_.skip();
+            if (!starts_query(tok_) || !subquery_cb_) return syntax_error();
+            AstNode* query = parse_subquery_inner();
+            if (!query) return syntax_error();
+            AstNode* array = make_node(arena_, NodeType::NODE_PG_ARRAY_QUERY);
+            if (!array) return syntax_error();
+            array->add_child(query);
+            return array;
         }
-        return parse_postfix(arr);
+        AstNode* array = parse_array_brackets();
+        return array ? parse_postfix(array) : nullptr;
+    }
+
+    // `[...]` after ARRAY, or a bare nested `[...]` inside it. Its elements are
+    // either all expressions or all bare bracket lists (a bare bracket is not
+    // an expression): `ARRAY[[1, 2], [3, 4]]`. Each nested list becomes a
+    // NODE_ARRAY_CONSTRUCTOR child, so the emitter writes `ARRAY[ARRAY[1, 2],
+    // ARRAY[3, 4]]`, which PostgreSQL defines as the same array. The
+    // dimensions are left to the server (a ragged list is its error 2202E).
+    // Each nested list counts against the parse depth limit; the outermost
+    // one costs no more depth than before nested lists were accepted.
+    AstNode* parse_array_brackets(bool inner = false) {
+        if (inner) {
+            ParseDepthGuard<D> depth(tok_);
+            if (!depth) return nullptr;
+            return parse_array_brackets(false);
+        }
+        if (tok_.peek().type != TokenType::TK_LBRACKET) return syntax_error();
+        tok_.skip();
+        AstNode* array = make_node(arena_, NodeType::NODE_ARRAY_CONSTRUCTOR);
+        if (!array) return syntax_error();
+        if (tok_.peek().type != TokenType::TK_RBRACKET) {
+            const bool nested = tok_.peek().type == TokenType::TK_LBRACKET;
+            ChildList elements(array);
+            while (true) {
+                AstNode* element = nested ? parse_array_brackets(true) : parse_complete();
+                if (!element) return syntax_error();
+                elements.add(element);
+                if (tok_.peek().type != TokenType::TK_COMMA) break;
+                tok_.skip();
+            }
+        }
+        if (tok_.peek().type != TokenType::TK_RBRACKET) return syntax_error();
+        tok_.skip();
+        return array;
     }
 
     AstNode* make_cast(AstNode* value, StringRef type) {
@@ -2235,8 +2666,12 @@ private:
 
     // Handle postfix operators: ::type, .field, [index]
     AstNode* parse_postfix(AstNode* expr) {
+        ParseChainDepth<D> chain(tok_);
         while (true) {
             Token t = tok_.peek();
+            if ((t.type == TokenType::TK_DOT || t.type == TokenType::TK_LBRACKET ||
+                 (D == Dialect::PostgreSQL && t.type == TokenType::TK_DOUBLE_COLON)) && !chain.add())
+                return nullptr;
             if constexpr (D == Dialect::PostgreSQL) {
                 if (t.type == TokenType::TK_DOUBLE_COLON) {
                     tok_.skip();
@@ -2246,6 +2681,13 @@ private:
                     if (!expr) return nullptr;
                     continue;
                 }
+            }
+            if constexpr (D == Dialect::PostgreSQL) {
+                // Indirection follows a column reference, a parameter or a
+                // parenthesized expression or query, never a literal, function
+                // call or constructor: `(ARRAY[1])[1]`, not `ARRAY[1][1]`.
+                if ((t.type == TokenType::TK_DOT || t.type == TokenType::TK_LBRACKET) &&
+                    !pg_indirection_base(expr)) return syntax_error();
             }
             if (t.type == TokenType::TK_DOT) {
                 // Field access: (expr).field or (expr).*
@@ -2295,6 +2737,7 @@ private:
                 AstNode* index = parse();
                 if (tok_.peek().type == TokenType::TK_RBRACKET) tok_.skip();
                 AstNode* subscript = make_node(arena_, NodeType::NODE_ARRAY_SUBSCRIPT);
+                if (!subscript) return syntax_error();
                 subscript->add_child(expr);
                 if (index) subscript->add_child(index);
                 expr = subscript;
@@ -2303,6 +2746,22 @@ private:
             }
         }
         return expr;
+    }
+
+    static bool pg_indirection_base(const AstNode* expr) {
+        if (!expr) return false;
+        switch (expr->type) {
+            case NodeType::NODE_FUNCTION_CALL: case NodeType::NODE_ARRAY_CONSTRUCTOR:
+            case NodeType::NODE_TUPLE: case NodeType::NODE_TYPE_CAST:
+            case NodeType::NODE_LITERAL_INT: case NodeType::NODE_LITERAL_FLOAT:
+            case NodeType::NODE_LITERAL_STRING: case NodeType::NODE_LITERAL_UNICODE_STRING:
+            case NodeType::NODE_LITERAL_BIT: case NodeType::NODE_LITERAL_HEX:
+            case NodeType::NODE_LITERAL_NULL: case NodeType::NODE_ASTERISK:
+            case NodeType::NODE_WINDOW_FUNCTION: case NodeType::NODE_AGGREGATE_FILTER:
+                return false;
+            default:
+                return true;
+        }
     }
 
     AstNode* parse_window_function(AstNode* func) {
@@ -2350,10 +2809,11 @@ public:
             tok_.skip();
             AstNode* part = make_node(arena_, NodeType::NODE_WINDOW_PARTITION);
             if (!part) return syntax_error();
+            ChildList part_children(part);
             while (true) {
                 AstNode* expr = parse_complete();
                 if (!expr) return syntax_error();
-                part->add_child(expr);
+                part_children.add(expr);
                 if (tok_.peek().type != TokenType::TK_COMMA) break;
                 tok_.skip();
             }
@@ -2365,6 +2825,7 @@ public:
             tok_.skip();
             AstNode* ord = make_node(arena_, NodeType::NODE_WINDOW_ORDER);
             if (!ord) return syntax_error();
+            ChildList ord_children(ord);
             while (true) {
                 AstNode* expr = parse_complete();
                 if (!expr) return syntax_error();
@@ -2396,7 +2857,7 @@ public:
                     if (!nulls) return syntax_error();
                     item->add_child(nulls);
                 }
-                ord->add_child(item);
+                ord_children.add(item);
                 if (tok_.peek().type != TokenType::TK_COMMA) break;
                 tok_.skip();
             }

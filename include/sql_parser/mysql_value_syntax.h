@@ -11,21 +11,28 @@ namespace sql_parser {
 
 // DEFAULT is a complete row value, not an arbitrary expression operand.
 // Qualified identifier components can themselves be reserved words.
-inline bool mysql_value_expression(const AstNode* node, bool allow_default = false,
+inline bool mysql_value_expression(const AstNode* root, bool allow_default = false,
                                    bool allow_star = false) {
-    if (node->type == NodeType::NODE_SUBQUERY) return node->first_child != nullptr; // query parser validated it
-    if (node->type == NodeType::NODE_ASTERISK) return allow_star;
-    if (node->type == NodeType::NODE_IDENTIFIER && !(node->flags & FLAG_IDENT_DELIMITED) &&
-        node->value().equals_ci("DEFAULT", 7)) return allow_default;
-    if (node->type == NodeType::NODE_QUALIFIED_NAME) {
-        for (const auto* child = node->first_child; child; child = child->next_sibling)
-            if (!(child->flags & FLAG_IDENT_DELIMITED) && child->value().equals_ci("*", 1)) return false;
-        return true;
-    }
-    bool count = node->type == NodeType::NODE_FUNCTION_CALL && node->value().equals_ci("COUNT", 5);
-    for (const auto* child = node->first_child; child; child = child->next_sibling)
-        if (!mysql_value_expression(child, false, count)) return false;
-    return true;
+    return walk_subtree(root, [&](const AstNode* node, const AstNode* parent) {
+        // DEFAULT only as the whole value; * only as the whole value or as
+        // an argument of COUNT.
+        if (node->type == NodeType::NODE_SUBQUERY)  // query parser validated it
+            return node->first_child ? WalkStep::Over : WalkStep::Stop;
+        if (node->type == NodeType::NODE_ASTERISK) {
+            const bool star = node == root ? allow_star : parent->type == NodeType::NODE_FUNCTION_CALL &&
+                parent->value().equals_ci("COUNT", 5);
+            return star ? WalkStep::Over : WalkStep::Stop;
+        }
+        if (node->type == NodeType::NODE_IDENTIFIER && !(node->flags & FLAG_IDENT_DELIMITED) &&
+            node->value().equals_ci("DEFAULT", 7))
+            return node == root && allow_default ? WalkStep::Over : WalkStep::Stop;
+        if (node->type == NodeType::NODE_QUALIFIED_NAME) {
+            for (const auto* child = node->first_child; child; child = child->next_sibling)
+                if (!(child->flags & FLAG_IDENT_DELIMITED) && child->value().equals_ci("*", 1)) return WalkStep::Stop;
+            return WalkStep::Over;
+        }
+        return WalkStep::Into;
+    });
 }
 
 inline AstNode* mysql_limit_value(Tokenizer<Dialect::MySQL>& tok, Arena& arena) {

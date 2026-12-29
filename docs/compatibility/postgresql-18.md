@@ -1,7 +1,7 @@
 # PostgreSQL 18 Compatibility
 
-Generated: 2026-11-18T04:23:05Z
-ParserSQL commit: `7018f12fab540bb3e3489ebc4dd5c31756904a2f`
+Generated: 2026-12-28T15:37:42Z
+ParserSQL commit: `f82fc53e88b4e0b913f42f69680bd50306bb5f3d`
 libpg_query previous: `17-latest` `815abf77660ca3c38511e3f5af7777b31764c1d5` (PostgreSQL 17.7)
 libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (PostgreSQL 18.4)
 
@@ -9,11 +9,11 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 
 | Result | Count |
 | --- | --- |
-| DEEP_SUPPORTED | 49870 |
+| DEEP_SUPPORTED | 50033 |
 | CLASSIFIED_ONLY | 0 |
-| PARTIAL | 49 |
-| ERROR | 1039 |
-| TRAILING_INPUT | 360 |
+| PARTIAL | 77 |
+| ERROR | 1040 |
+| TRAILING_INPUT | 168 |
 | TYPE_MISMATCH | 97 |
 
 ## PG18 Backlog
@@ -384,7 +384,6 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 1021fb3d0a7c5db4f2f75029 | COPY (UPDATE stats_track_tab SET x = 2 WHERE x = 1 RETURNING x) TO stdout |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 1bb8c2dfe1b91fa54b2f3c70 | -- Error cases copy (insert into copydml_test default values) to stdout |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 21a551ddacfd544860681ac8 | COPY ( MERGE INTO sq_target t USING sq_source s ON tid = sid WHEN MATCHED AND tid >= 2 THEN UPDATE SET balance = t.balance + delta WHEN NOT MATCHED THEN INSERT (balance, tid) VALUES (balance + delt... |
-| ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 3248857831e7e2f46e4d9d03 | COPY (SELECT * FROM copy_t ORDER BY a ASC) TO STDOUT WITH DELIMITER ',' |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 4de6f52a158c5d0f246accd2 | COPY (INSERT INTO copy_stats VALUES (2, 2) RETURNING *) TO STDOUT |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 529687f25417ec009ccbae05 | -- -- Test COPY (insert/update/delete ...) -- copy (insert into copydml_test (t) values ('f') returning id) to stdout |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 56d4e588e1b708f07c42468a | COPY (UPDATE copy_stats SET b = b + 2 RETURNING *) TO STDOUT |
@@ -394,7 +393,6 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 97a87590b73ff273af267947 | COPY (MERGE INTO stats_track_tab USING (SELECT 1 id) ON x = id WHEN MATCHED THEN UPDATE SET x = id WHEN NOT MATCHED THEN INSERT (x) VALUES (id) RETURNING x) TO stdout |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 9b46c73306a625f23f8f618a | COPY (INSERT INTO stats_track_tab (x) VALUES (1) RETURNING x) TO stdout |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | a5969c7fb138218e8e3832c6 | COPY (INSERT INTO copy_stats VALUES (1, 1) RETURNING *) TO STDOUT |
-| ERROR | PG_QUERY__NODE__NODE_COPY_STMT | b52f0ce5a44e02c0373dc963 | COPY copy_rel_to TO STDOUT WITH DELIMITER ',' |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | c87ec9b42f46d240fdc80022 | copy (update copydml_test set t = 'f') to stdout |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | ee941d1a42b417ea59e2af41 | -- used in COPY without RETURNING COPY ( MERGE INTO target USING source ON (true) WHEN MATCHED THEN DELETE ) TO stdout |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | f2d68abea63367ca5082c94f | copy (delete from copydml_test) to stdout |
@@ -1033,9 +1031,12 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 28405a5b75ac01fabec5cf3b | SET LOCAL TIME ZONE 'Australia/Sydney' |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 5f2c699c2e5356a309c452f9 | SET custom.my.qualified.guc = 'foo' |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 663d123df1d48c5423a418e2 | SET work_mem FROM CURRENT |
+| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 6d7cda546bc9e1ce8a44d90f | SET XML OPTION CONTENT |
+| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 763b75d9edeab280716214d2 | -- SET XML OPTION SET XML OPTION DOCUMENT |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 9a3202425cde5cf0cea2b6ce | SET LOCAL SESSION AUTHORIZATION regress_seq_user |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | a57b18b744c2f48fedc760dd | SET LOCAL SESSION AUTHORIZATION 'regress_stat_set_1' |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | d0c6c1770b30efe94cdf88ff | SET LOCAL TIME ZONE -8 |
+| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | d389de9fe57465b653789229 | SET LOCAL TIME ZONE 10.5 |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | ef6e0e1253c4a671d4228c3e | SET LOCAL TIME ZONE 'Europe/Paris' |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | efa1b85c4bda6d329cfe770a | SET LOCAL SESSION AUTHORIZATION 'regress_stat_set_2' |
 | ERROR | PG_QUERY__NODE__NODE_VIEW_STMT | 032d167d2c1239e9779571dc | CREATE VIEW pg_stats WITH (security_barrier) AS SELECT nspname AS schemaname, relname AS tablename, attname AS attname, stainherit AS inherited, stanullfrac AS null_frac, stawidth AS avg_width, sta... |
@@ -1060,23 +1061,32 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_VIEW_STMT | d4818e42a5d4172f5fc06fd6 | CREATE VIEW mysecview6 WITH (invalid_option) -- Error AS SELECT * FROM tbl1 WHERE a < 100 |
 | ERROR | PG_QUERY__NODE__NODE_VIEW_STMT | f21569323e589af7b4cb0786 | CREATE VIEW pg_stats_ext WITH (security_barrier) AS SELECT cn.nspname AS schemaname, c.relname AS tablename, sn.nspname AS statistics_schemaname, s.stxname AS statistics_name, pg_get_userbyid(s.stx... |
 | PARTIAL | PG_QUERY__NODE__NODE_CONSTRAINTS_SET_STMT | 6d2a5e0e363611b7ccf78f79 | set constraints fkpart3.fkey deferred |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 1ab56686d06e40a14ad4a59a | explain (costs off) select * from boolpart where a is false and a is unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 41cc0d34e333e02e1a48db40 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (fruit, key, fruit text_pattern_ops, key) do nothing |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 53a32d2146343a8dc7bb6746 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (lower(fruit) collate "C", key, key) do nothing |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 58fa179e9a230d8ac6d8cd2d | explain (costs off) select * from boolpart where a is not unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 643b487d95136b238cadc447 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (key, fruit text_pattern_ops) do nothing |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 8735fc26c8414bc075c96179 | explain (costs off) select count(*) from date_tbl where f1 not between symmetric '1997-01-01' and '1998-01-01' |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 8af89dee5a893e8b9da8a4a4 | explain (costs off) select * from iboolpart where a is not unknown |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 99dbe7c3e14eda2bea199bc3 | explain (costs off) select count(*) from date_tbl where f1 between symmetric '1997-01-01' and '1998-01-01' |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 9eb62ec475b2ab904fe106a1 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (lower(fruit) collate "C", upper(fruit) text_pattern_ops) do nothing |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 9ff926f627fee5ebe2a66432 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (lower(fruit) collate "C" text_pattern_ops, key, key) do nothing |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | befb9f08e4f91089837a343a | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (lower(fruit) text_pattern_ops, upper(fruit) collate "C") do nothing |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | d0d86e169a6d9b5bc197cfad | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (key, fruit collate "C") do nothing |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | db7bddbcd9145f73a942effe | explain (costs off) select * from boolpart where a is unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | ddb84921f3cce2d9ec979c6a | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (fruit collate "C" text_pattern_ops, key) do nothing |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | ea268aaf64e749043cb2119c | explain (costs off) select * from boolpart where a is true and a is unknown |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | ea65596bba44b1031d549c52 | -- check that all partitions are pruned when faced with conflicting clauses explain (costs off) select * from boolpart where a is not unknown and a is unknown |
+| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | eb2806616bc69030c7ed07c9 | explain (costs off) select * from iboolpart where a is unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 0e687abaf19d83cc110cc8bf | insert into arr_pk_tbl(pk, f1[1:2]) values (1, '{6,7,8}') on conflict (pk) do update set f1[1] = excluded.f1[1], f1[2] = excluded.f1[2], f1[3] = excluded.f1[3] returning pk, f1 |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 30f6d5a976bb0164926c8799 | insert into arr_pk_tbl(pk, f1[-2147483648:2147483647]) values (2, '{}') |
+| PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 3e97fad4c86f8610ecd5ec00 | INSERT INTO zerocol SELECT RETURNING old.*, new.*, * |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 5affd2fd3542393270d13056 | -- error, type mismatch INSERT INTO arrtest (b[1:2]) VALUES(now()) |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 5d7cdc942bb8b3784b0661b6 | INSERT INTO arrtest (a, b[1:2], c, d[1:2]) VALUES ('{}', '{3,4}', '{foo,bar}', '{bar,foo}') |
-| PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 5f685f584deb7838d72c3d65 | INSERT INTO arrtest2 VALUES( ARRAY[[[113,142],[1,147]]], ARRAY[1.1,1.2,1.3]::float8[], ARRAY[1.1,1.2,1.3], ARRAY[[['aaa','aab'],['aba','abb'],['aca','acb']],[['baa','bab'],['bba','bbb'],['bca','bcb... |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 92127ca4cb2e8ddb320b5fa5 | insert into arr_pk_tbl(pk, f1[0:2147483647]) values (2, '{}') |
+| PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | b269e341f499d75cf1d8cf66 | INSERT INTO zerocol SELECT RETURNING old.tableoid::regclass, old.ctid, new.tableoid::regclass, new.ctid, ctid, * |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | b4f0e3c53b785e755144f064 | -- -- only the 'e' array is 0-based, the others are 1-based. -- INSERT INTO arrtest (a[1:5], b[1:1][1:2][1:2], c, d, f, g) VALUES ('{1,2,3,4,5}', '{{{0,0},{1,2}}}', '{}', '{}', '{}', '{}') |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | bea89e870e0a098756d44fe6 | INSERT INTO arrtest (a, b[1:2][1:2], c, d, e, f, g) VALUES ('{11,12,23}', '{{3,4},{4,5}}', '{"foobar"}', '{{"elt1", "elt2"}}', '{"3.4", "6.7"}', '{"abc","abcde"}', '{"abc","abcde"}') |
-| PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | fff040341e4a1456c3de7ef8 | INSERT INTO onek_with_null(unique1, unique2) VALUES (NULL, -1), (NULL, 2_147_483_647), (NULL, NULL), (100, NULL), (500, NULL) |
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | 0f700b9e49ab23eebf123911 | LOAD 'plpgsql' |
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | 21b258d05f002025775286e8 | LOAD '$libdir/sepgsql' |
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | 34e97c7f5400854a3ab8a250 | -- test plperl.on_plperl_init -- This test tests setting on_plperl_init after loading plperl LOAD 'plperl' |
@@ -1085,10 +1095,29 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | b8dd085345165ff20d3360dc | LOAD 'test_oat_hooks' |
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | db5139026db1e213ea341752 | LOAD 'test_rls_hooks' |
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | df5ab9de4096a79d0a2bcbef | LOAD 'pg_overexplain' |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 001360a939fa1597c9f6780f | SELECT '<>' IS NOT DOCUMENT |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 0e76c8bd28dac6d76713e84b | -- run-time error SELECT U&'\\00E4\\24D1c' IS NORMALIZED AS test_default |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 104eea45322ba7f108a0aa9d | SELECT d, b IS TRUE AS istrue, b IS NOT TRUE AS isnottrue, b IS FALSE AS isfalse, b IS NOT FALSE AS isnotfalse, b IS UNKNOWN AS isunknown, b IS NOT UNKNOWN AS isnotunknown FROM booltbl3 ORDER BY o |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 196f9fdbab9ae36506fecb90 | SELECT collation for ('foo') |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 2442b608284e5dff96ac99c7 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$5$rounds=1400$anotherlongsaltstring') = '$5$rounds=1400$anotherlongsalts$Rx.j8H.h8HjEDGomFU8... |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 328b8f4b93e571f7643e7f0b | SELECT xml '<foo>bar</foo><bar>foo</bar>' IS DOCUMENT |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 3fb88b0d7f7d31696cd92e54 | select count(*) from date_tbl where f1 between symmetric '1997-01-01' and '1998-01-01' |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4414b8358396adc3491bb8e9 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$6$rounds=1400$anotherlongsaltstring') = '$6$rounds=1400$anotherlongsalts$POfYwTEok97VWcjxIiS... |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 48140e8f3ef39ef8823fddbc | select count(*) from date_tbl where f1 not between symmetric '1997-01-01' and '1998-01-01' |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4c90139ea2e01d191ff2991a | -- unknown type - null SELECT collation for ('foo'::text) |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4ca2942a3b11732fd85012a1 | SELECT xml '<abc/>' IS NOT DOCUMENT |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 5bcc61ccac714b1f3abe0575 | select * from boolpart where a is unknown |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 6946f000a22fb5cfe4fa4333 | SELECT xml '<foo>bar</foo>' IS DOCUMENT |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 73e1c21baaaee18bdb0c59b6 | SELECT num, val, val IS NFC NORMALIZED AS NFC, val IS NFD NORMALIZED AS NFD, val IS NFKC NORMALIZED AS NFKC, val IS NFKD NORMALIZED AS NFKD FROM (VALUES (1, U&'\\00E4bc'), (2, U&'\\0061\\0308bc'), (3,... |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 753f0b17ead43276525e642e | select * from iboolpart where a is not unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 7dbde44928cf6a4091a3c80e | -- non-collatable type - error SELECT collation for ((SELECT b FROM collate_test1 LIMIT 1)) |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 82b4b69a9d000bb0756f9c3e | SELECT U&'\\00E4\\24D1c' IS NFC NORMALIZED AS test_nfc |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 88af22bde7280c5f8a841f2e | SELECT sum(unique1) over (rows between unbounded.x preceding and unbounded.x following), unique1, four FROM tenk1, (values (1)) as unbounded(x) WHERE unique1 < 10 |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 8c7b68d96d6689c2118a5867 | SELECT sum(unique1) over (rows between unbounded(1) preceding and unbounded(1) following), unique1, four FROM tenk1 WHERE unique1 < 10 |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 955088e13b194a4b55241f30 | select * from iboolpart where a is unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | aafa53cced6d62d1c8c07705 | SELECT collation for ((SELECT a FROM collate_test1 LIMIT 1)) |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | acc3666c61ed6d8c539c7f42 | select * from boolpart where a is not unknown |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | c7981c0f076b7e1b2bde03af | SELECT xml 'abc' IS NOT DOCUMENT |
 | PARTIAL | PG_QUERY__NODE__NODE_UPDATE_STMT | 0772efdab3aa3ab0b9ec8ef5 | UPDATE arrtest SET b[1:1][1:1][1:2] = '{113, 117}', b[1:1][1:2][2:2] = '{142, 147}' WHERE array_dims(b) = '[1:1][1:2][1:2]' |
 | PARTIAL | PG_QUERY__NODE__NODE_UPDATE_STMT | 198ae741c56b06ac99b0f6ce | UPDATE arrtest SET a[1:2] = '{16,25}' WHERE NOT a = '{}'::_int2 |
 | PARTIAL | PG_QUERY__NODE__NODE_UPDATE_STMT | 2d12fbcd7ef7883110abdddb | update arr_pk_tbl set f1[2147483646:2147483647] = array[4,2] where pk = 10 |
@@ -1109,11 +1138,8 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | PARTIAL | PG_QUERY__NODE__NODE_UPDATE_STMT | fba60cf5cbd0923fb8ae55f6 | update arrtest1 set i[-7:-6] = array[-17,null], t[-7:-6] = array['m17',null] |
 | PARTIAL | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 8ed641a0957afcf61da235ec | SET ROLE TO regress_display_role |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_ALTER_TABLE_STMT | 9561b52e5be5e680ed62a2fe | -- this should fail alter table renameColumn add column y int check (x > 0) not enforced enforced |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_COPY_STMT | 2981235bcd8c51c0865fbfab | COPY bool_test FROM STDIN NULL 'null' |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_COPY_STMT | 43a2e4956c78b4a9cc61485b | -- -- Test headers, CSV and quotes -- copy (select t from test1 where id = 1) to stdout csv header force quote t |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_COPY_STMT | 91179538d562de426d2bacb7 | copy copyfreeze from stdin freeze |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_COPY_STMT | af14068f885fb027cf1c1f56 | COPY bitwise_test FROM STDIN NULL 'null' |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_COPY_STMT | e578d1a5ddc7e105a5192fb3 | copy copytest3 from stdin csv header |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATEDB_STMT | f4cd53a0774351b44d4c0aa1 | CREATE DATABASE regression_tbd ENCODING utf8 LC_COLLATE "C" LC_CTYPE "C" TEMPLATE template0 |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_FUNCTION_STMT | 02c1feda5a273db2fd42d0ec | CREATE OR REPLACE FUNCTION regexp_replace(string citext, pattern citext, replacement text, flags text) returns TEXT LANGUAGE SQL IMMUTABLE STRICT PARALLEL SAFE RETURN pg_catalog.regexp_replace( $1:... |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_FUNCTION_STMT | 0373bd4d5c037e1c3edac82f | CREATE FUNCTION functest_S_xx(x date) RETURNS boolean LANGUAGE SQL RETURN x > 1 |
@@ -1248,225 +1274,36 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_STMT | 7761b0a9625aca913d513a48 | CREATE TABLE transition_table_status ( level int NOT NULL, node_no int NOT NULL, status int, PRIMARY KEY (level, node_no) ) WITHOUT OIDS |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_STMT | a7395c16add029931a8e5703 | -- but explicitly not adding oids is still supported CREATE TEMP TABLE withoutoid() WITHOUT OIDS |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_STMT | f12baae834771ed52f51fa2d | CREATE TABLE transition_table_level1 ( level1_no serial NOT NULL , level1_node_name varchar(255), PRIMARY KEY (level1_no) ) WITHOUT OIDS |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DELETE_STMT | 7fb55a2b470fca526d957f3f | delete from rtest_v1 where b isnull |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 02b5ef6d7c48911df3b1ddeb | DO LANGUAGE plpgsql $$ BEGIN -- this is a SELECT PERFORM 'hello world'::TEXT; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 049801ac86ec45cf7b7edb86 | DO LANGUAGE plpgsql $$ DECLARE my_schema pg_catalog.text := pg_catalog.quote_ident(pg_catalog.current_schema()); old_path pg_catalog.text := pg_catalog.current_setting('search_path'); BEGIN -- for ... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 08be288f282ef69b0f8faa1e | DO $$ warn $_SHARED{init} $$ language plperlu |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 0961b28f93124d936d6fd2d9 | DO $$ DECLARE o int; a int[] := ARRAY[1,2,3,2,3,1,2]; BEGIN o := array_position(a, 2); WHILE o IS NOT NULL LOOP RAISE NOTICE '%', o; o := array_position(a, 2, o + 1); END LOOP; END $$ LANGUAGE plpgsql |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 0d2ab2df708ddfff99e001a0 | DO LANGUAGE plpgsql $$ BEGIN ROLLBACK; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; FOR i IN 0..3 LOOP RAISE INFO 'transaction_isolation = %', current_setting('transaction_isolation'); INSERT I... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 10b37c7f180752175717c873 | DO $$ qx("/nonesuch"); $$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 142879aaf2ade97141dd1403 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COPY copy1 FROM stdin'; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 1e89287784be0bb489d60f97 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 20f0fdb14a4df80572ea7b58 | DO LANGUAGE plperl $$ # this insert will fail during commit: spi_exec_query("INSERT INTO testfk VALUES (0)"); spi_commit(); elog(WARNING, 'should not get here'); $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 2256833852fc2907c1b14884 | DO LANGUAGE plpgsql $$ BEGIN MERGE INTO target t USING source AS s ON t.tid = s.sid WHEN MATCHED AND t.balance > s.delta THEN UPDATE SET balance = t.balance - s.delta; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 25a1affaa31030310c575146 | DO $do$ use warnings FATAL => qw(void) ; my @y; sort @y; 1; $do$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 2e0a6db2823f1320800363d5 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COMMIT'; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 311f811fdfed715c181f7539 | DO $do$ use strict; my $name = "foo"; my $ref = $$name; $do$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 322f8be79dabd8a27596cf0b | DO $do$ my $testlog = "/tmp/pgplperl_test.log"; warn "Run test, then examine contents of $testlog (which must already exist)\\n"; return unless -f $testlog; use IO::Handle; # for autoflush open my $... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 337fd15643534939c887a456 | DO $$ BEGIN SELECT plpy_raise_spiexception_override(); EXCEPTION WHEN SQLSTATE 'SILLY' THEN -- NOOP END $$ LANGUAGE plpgsql |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 3f781cb99fd2b23e7ccc7a0c | DO $$ plpy.info('wrong sqlstate', sqlstate='54444A') $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 4084edf515782d4568b0c800 | DO LANGUAGE plpgsql $$ BEGIN BEGIN INSERT INTO test1 (a) VALUES (1); ROLLBACK; INSERT INTO test1 (a) VALUES (1/0); ROLLBACK; EXCEPTION WHEN division_by_zero THEN RAISE NOTICE 'caught division_by_ze... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 4318a456beea348bb55cd576 | DO LANGUAGE plpython3u $$ for i in range(0, 10): plpy.execute("INSERT INTO test1 (a) VALUES (%d)" % i) if i % 2 == 0: plpy.commit() else: plpy.rollback() $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 491142a81a2dc774e7a2bf90 | DO LANGUAGE plperl $$ foreach my $i (0..9) { spi_exec_query("INSERT INTO test1 (a) VALUES ($i)"); if ($i % 2 == 0) { spi_commit(); } else { spi_rollback(); } } $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 4bcbb66d20f4edb1a0c14549 | DO $$ warn 42 $$ language plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 50c7f44257f58ed5afabb829 | DO LANGUAGE plpgsql $$ BEGIN SAVEPOINT foo; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 544cc5aa10b86450ef553087 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN CALL test_proc6(2, x + 1, y); -- error RAISE INFO 'x = %, y = %', x, y; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 5e18bfe9d1c7767e70db9254 | DO $$ try: plpy.execute("select raise_exception(_message => 'my message', _sqlstate => 'XX987', _hint => 'some hint', _table_name => 'users_tab', _datatype_name => 'user_type')") except Exception a... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 618b9374b0caa06bdb8cc481 | DO $$ BEGIN DELETE FROM stats_track_tab; END; $$ LANGUAGE plpgsql |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 67fbd00460820a9a7034bf06 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) plpy.commit() $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 68e39bcdc6a5f4601324e615 | -- these are to check syntax error reporting DO LANGUAGE plpgsql $$begin return 1; end$$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 6b3e6486097148a5eb3ae267 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) plpy.rollback() $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 6e0c414af464374a0b861865 | DO $$ use blib; $$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 7664b2dfd27cba148cf893ef | -- plperl should not be able to affect the process environment DO $$ $ENV{TEST_PLPERL_ENV_FOO} = "shouldfail"; untie %ENV; $ENV{TEST_PLPERL_ENV_FOO} = "testval"; my $penv = spi_exec_query("select u... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 7677dbfe0654206bcb885a58 | do language plperl $$ elog(NOTICE, ${^TAINT}); $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 7cf9ba78b306548cfce55433 | DO LANGUAGE plpgsql $$ BEGIN CREATE TABLE test3 (y int UNIQUE DEFERRABLE INITIALLY DEFERRED); COMMIT; INSERT INTO test3 (y) VALUES (1); COMMIT; INSERT INTO test3 (y) VALUES (1); INSERT INTO test3 (... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 7fbc088cf6dbad577bb27e9b | DO LANGUAGE plpgsql $$ BEGIN COPY copy1 FROM stdin; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 84132d3ceac5de362724f74c | DO LANGUAGE plpgsql $$ BEGIN SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 8512b7b7dcb92edda55a8ee2 | DO $$ $a = 'This is a test'; elog(NOTICE, $a); $$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 8710801f6ea4051d1d7264d2 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN CALL test_proc6(2, x, y); RAISE INFO 'x = %, y = %', x, y; CALL test_proc6(2, c => y, b => x); RAISE INFO 'x = %, y = %', x, y; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 88124b05b6d3c05a4ce06e54 | DO $$ try: plpy.error(message = 'my message', sqlstate = 'XX987', hint = 'some hint', table_name = 'users_tab', datatype_name = 'user_type') except Exception as e: plpy.info('sqlstate: %s, hint: %s... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 8ad9e985801ef9da006e3c15 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) if row['x'] % 2 == 0: plpy.commit() else: plpy.rollb... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 8ce1fd0ae9818ebf6b00610b | DO LANGUAGE plpgsql $$ BEGIN COMMIT; END $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 902d3161e38353cf81224620 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN FOR i IN 1..5 LOOP CALL test_proc6(i, x, y); RAISE INFO 'x = %, y = %', x, y; END LOOP; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 921b621eba6635f6646a4b21 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 926d74b1e8a5ec56942e48bd | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN UPDATE test2 SET x = x * 2 RETURNING x LOOP INSERT INTO test1 (a) VALUES (r.x); ROLLBACK; END LOOP; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 958d01eb1fba5af44e4346e0 | DO $$ open my $fh, "</nonesuch"; $$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 98d1f69ac062f1a3ac4f083f | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); COMMIT; END LOOP; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | 9fb3e43474950911ae7b54d9 | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT a FROM test1 FOR UPDATE LOOP UPDATE test1 SET b = b \|\| ' ' \|\| b WHERE a = r.a; COMMIT; END LOOP; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | a4cf94af83e1fdb33bc49f4c | DO LANGUAGE plpython3u $$ # this insert will fail during commit: plpy.execute("INSERT INTO testfk VALUES (0)") plpy.commit() plpy.warning('should not get here') $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | abb1e021365b61899ce8d1e4 | DO LANGUAGE plpgsql $$ BEGIN PERFORM 1; RAISE INFO '%', current_setting('transaction_isolation'); COMMIT; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; PERFORM 1; RAISE INFO '%', current_setting... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | aee4429c13d4a0f98391c91a | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); IF r.x % 2 = 0 THEN COMMIT; ELSE ROLLBACK; END IF; END LOOP; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | b385f2e4be3037daa14412ad | DO LANGUAGE plpgsql $$ BEGIN ROLLBACK; CALL transaction_test9(); END $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | b575a13c9dc201e1a11fe473 | DO $$ plpy.info('other types', detail=(10, 20)) $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | b58b4adcdbfe8c991c7ada1c | DO LANGUAGE plpgsql $$ DECLARE x constant int := 3; y int := 4; BEGIN CALL test_proc6(2, x, y); -- error because x is constant END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | b655f730931785625c9021c3 | DO LANGUAGE plpgsql $$ BEGIN FOR i IN 0..9 LOOP INSERT INTO test1 (a) VALUES (i); IF i % 2 = 0 THEN COMMIT; ELSE ROLLBACK; END IF; END LOOP; END $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | b855a93612397f7600f9357b | -- COPY TO/FROM not authorized from client. DO LANGUAGE plpgsql $$ BEGIN COPY copy1 TO stdout; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | bebc271924f77afe9def6ace | DO $$ basket = ['apple', 'orange', 'apple', 'pear', 'orange', 'banana'] plpy.info('other types', detail=basket) $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | c2b9fafe9f1b8c51e1cfbc80 | DO LANGUAGE plperl $$ # this insert will fail during commit: spi_exec_query("INSERT INTO testfk VALUES (0)"); eval { spi_commit(); }; if ($@) { elog(INFO, $@); } # these inserts should work: spi_ex... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | c95e425ee244ce1d4446f549 | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (12/(r.x-2)); COMMIT; END LOOP; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | c9abc089f9cbaff6b12fcaf4 | DO LANGUAGE plpython3u $$ # this insert will fail during commit: plpy.execute("INSERT INTO testfk VALUES (0)") try: plpy.commit() except Exception as e: plpy.info('sqlstate: %s' % (e.sqlstate)) # t... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | d249bd612d39655574258969 | DO $$ system("/nonesuch"); $$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | d8ad203e9ec97e01fc65a5ad | DO LANGUAGE plpgsql $$ BEGIN BEGIN INSERT INTO test1 (a) VALUES (1); COMMIT; INSERT INTO test1 (a) VALUES (1/0); COMMIT; EXCEPTION WHEN division_by_zero THEN RAISE NOTICE 'caught division_by_zero';... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | dae052cb9e855690b975e4eb | DO LANGUAGE plpgsql $$ BEGIN FOR i IN 1..10 LOOP BEGIN INSERT INTO test1 VALUES (i, 'good'); INSERT INTO test1 VALUES (i/0, 'bad'); EXCEPTION WHEN division_by_zero THEN INSERT INTO test1 VALUES (i,... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | db10781f7b07b9146a0de4c6 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COPY copy1 TO stdout'; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | db9d43a98785ce478b5e9cc7 | DO LANGUAGE plpython3u $$ s = plpy.subtransaction() s.enter() plpy.commit() $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | df5a18074c56b6c48a248b0c | DO $$ raise Exception("error test") $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | df747bfe7f4fb9af0dd07cf4 | DO $$ eval q{chdir '.';}; warn "Caught: $@"; $$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | e13c067370a87d0502f385b3 | DO $$ BEGIN SELECT plpy_raise_spiexception(); EXCEPTION WHEN division_by_zero THEN -- NOOP END $$ LANGUAGE plpgsql |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | e2104596ec7a4f00b6a296cd | DO $$ plpy.info('first message', 'second message', message='third message') $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | e33ca3a36fe6c75593326760 | DO $$ plpy.info('unsupported argument', blabla='fooboo') $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | e5d31a49eaf98a6d99e0b1e8 | DO $$ plpy.notice("This is plpython3u.") $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | e9258cef45b69fac055551ba | -- We have to update aggregates the hard way for lack of ALTER support DO LANGUAGE plpgsql $$ DECLARE my_schema pg_catalog.text := pg_catalog.quote_ident(pg_catalog.current_schema()); old_path pg_c... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | e9ecdaf5dfcbe6ac445e4808 | DO LANGUAGE plpgsql $$ DECLARE l_cur CURSOR FOR SELECT a FROM test1 ORDER BY 1 FOR UPDATE; BEGIN FOR r IN l_cur LOOP UPDATE test1 SET b = b \|\| ' ' \|\| b WHERE a = r.a; COMMIT; END LOOP; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | ec343b0df06a88962e94950a | DO $$ warn do "/dev/null"; $$ LANGUAGE plperl |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | f4349a420bac357b8fe785d4 | DO LANGUAGE plpgsql $$ declare c test1 := row(42, 'hello'); r bool; begin for i in 1..3 loop r := c is not null; raise notice 'r = %', r; commit; end loop; for i in 1..3 loop r := c is null; raise ... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | f5afc9a47e0d13da866d0220 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (12/(%s-2))" % row['x']) plpy.commit() $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | f61b7649d6bd0509c4128f1a | DO $$ import time; from datetime import date plpy.info('other types', detail=date(2016, 2, 26)) $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | f763efeb4f903a755e440bb7 | DO $$ plpy.info('first message', message='second message') $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | fa68a1184dbc662c9febf9cb | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); ROLLBACK; END LOOP; END; $$ |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | fd7ec82595a9669adc6b7b87 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_DO_STMT | fe06e27a75fc6c02ecc04ad2 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (12/(" . $row->{x} . ... |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_DROPDB_STMT | adb2de973e1eecfb2aa44c05 | drop database if exists test_database_exists with (force) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_DROPDB_STMT | aebcbb6ed04f056a781c8d18 | drop database if exists test_database_exists (force) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_DROPDB_STMT | dfce96615d6417e5a8a2941f | drop database test_database_exists with (force) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_DROPDB_STMT | efae4f9fe20ffb0919c20b80 | drop database test_database_exists (force) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 1ab56686d06e40a14ad4a59a | explain (costs off) select * from boolpart where a is false and a is unknown |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 44283f06afae43f5513c8c1e | -- -- Similar to the previous test case, but this time it's a backwards scan -- using a < RowCompare. Must use the <= strategy (and not the < strategy). -- explain (costs off) SELECT proname, proar... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 58fa179e9a230d8ac6d8cd2d | explain (costs off) select * from boolpart where a is not unknown |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 727bfb351526869d676571ea | -- exercise rescan code path via a repeatedly-evaluated subquery explain (costs off) SELECT ARRAY(SELECT f.i FROM ( (SELECT d + g.i FROM generate_series(4, 30, 3) d ORDER BY 1) UNION ALL (SELECT d ... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 8af89dee5a893e8b9da8a4a4 | explain (costs off) select * from iboolpart where a is not unknown |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 9b1c426dfbdcbaf51b4e57b6 | -- all partitions pruned explain (costs off) select * from rparted_by_int2 where a > 100_000_000_000_000 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | b9dc1147343f842033bb8e46 | explain (costs off) select * from lparted_by_int2 where a = 100_000_000_000_000 |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | c79a810f9f1c2a65e80ebeae | EXPLAIN (COSTS OFF) (WITH a AS (SELECT 4) (SELECT 1, 2)) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | db7bddbcd9145f73a942effe | explain (costs off) select * from boolpart where a is unknown |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | ea268aaf64e749043cb2119c | explain (costs off) select * from boolpart where a is true and a is unknown |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | ea65596bba44b1031d549c52 | -- check that all partitions are pruned when faced with conflicting clauses explain (costs off) select * from boolpart where a is not unknown and a is unknown |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | eb2806616bc69030c7ed07c9 | explain (costs off) select * from iboolpart where a is unknown |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | fda60997bc467070fd8ed800 | EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ((SELECT * FROM async_p1 WHERE b < 10) UNION ALL (SELECT * FROM async_p2 WHERE b < 10)) s WHERE CURRENT_USER = SESSION_USER |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_INSERT_STMT | 3e97fad4c86f8610ecd5ec00 | INSERT INTO zerocol SELECT RETURNING old.*, new.*, * |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_INSERT_STMT | b269e341f499d75cf1d8cf66 | INSERT INTO zerocol SELECT RETURNING old.tableoid::regclass, old.ctid, new.tableoid::regclass, new.ctid, ctid, * |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 0051480c29e88fa31491a3b5 | SELECT (((SELECT 2)) UNION SELECT 2) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 0e76c8bd28dac6d76713e84b | -- run-time error SELECT U&'\\00E4\\24D1c' IS NORMALIZED AS test_default |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 104eea45322ba7f108a0aa9d | SELECT d, b IS TRUE AS istrue, b IS NOT TRUE AS isnottrue, b IS FALSE AS isfalse, b IS NOT FALSE AS isnotfalse, b IS UNKNOWN AS isunknown, b IS NOT UNKNOWN AS isnotunknown FROM booltbl3 ORDER BY o |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 11a104e822f3b438959bad62 | -- fail -- Appendrels excluded by constraints failed to check permissions in 8.4-9.2. select * from ((select a.q1 as x from int8_tbl a offset 0) union all (select b.q2 as x from int8_tbl b offset 0... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 124c83969dc3db708742dacb | SELECT ARRAY[[1,2],[3,4]] \|\| ARRAY[5,6] AS "{{1,2},{3,4},{5,6}}" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 18e7bdfe22cb1ae5584196ad | SELECT class, aa FROM a_star* x WHERE aa ISNULL |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 1dfddd45b17864e9c109ab3e | select percentile_disc(array[[null,1,0.5],[0.75,0.25,null]]) within group (order by thousand) from tenk1 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 2442b608284e5dff96ac99c7 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$5$rounds=1400$anotherlongsaltstring') = '$5$rounds=1400$anotherlongsalts$Rx.j8H.h8HjEDGomFU8... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 27b6ef8e1eab255381c3aa8e | SELECT pg_typeof(ARRAY[['a','bc'],['def','hijk']]::text[]::varchar[]) AS "character varying[]" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 2c40c98f9d685e0fc642dbc1 | -- expressions SELECT t.f[1][3][1] AS "131", t.f[2][2][1] AS "221" FROM ( SELECT ARRAY[[[111,112],[121,122],[131,132]],[[211,212],[221,122],[231,232]]] AS f ) AS t |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 2c6c8abec93b7542fe3e1845 | SELECT test_slru_page_truncate(0x1234500000020) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 2fab6abce65c44a2bbf0c1e0 | SELECT (timestamp without time zone '2000-11-27', timestamp without time zone '2000-11-28') OVERLAPS (timestamp without time zone '2000-11-27 12:00', timestamp without time zone '2000-11-30') AS "T... |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 3581370a4f3a3d697e7a238d | SELECT ((SELECT 2) UNION SELECT 2) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 35d18165dfe127a5be07c581 | select array_length(array[[1,2,3], [4,5,6]], 1) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 399f2307391dd7978b798789 | SELECT ARRAY[[[[[['hello'],['world']]]]]] |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 3f9c2fdcd4f4433183ffb1a1 | select array_length(array[[1,2,3], [4,5,6]], 3) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 3ffb69095e1b8cd7e4da1259 | SELECT * FROM test_type_conversion_array_int4(ARRAY[[1,2,3],[4,5,6]]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 40b7d3a6ea0c6f2a9c2b43bf | select array_length(array[[1,2,3], [4,5,6]], 0) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 4414b8358396adc3491bb8e9 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$6$rounds=1400$anotherlongsaltstring') = '$6$rounds=1400$anotherlongsalts$POfYwTEok97VWcjxIiS... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 4a45acee114568e59c834431 | select ARRAY[['a','g','b'],['h','asd','i']]::hstore |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 4bca86aa231ccd63ad94e098 | SELECT (time '00:00', interval '1 hour') OVERLAPS (time '01:30', interval '1 day') AS "False" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 52a5e90c318c611438633843 | SELECT * FROM f_star* x WHERE x.c ISNULL |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 587294f8ac1a48977477763d | select delete('a=>1 , b=>2, c=>3'::hstore, ARRAY[['b'],['c'],['a']]) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 5a27190a29c403db18893e70 | SELECT (time '00:00', time '01:00') OVERLAPS (time '00:30', time '01:30') AS "True" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 5ae6404a272148d9ba5132c7 | select hstore(ARRAY[['a','g'],['b','h'],['asd','i']]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 5bcc61ccac714b1f3abe0575 | select * from boolpart where a is unknown |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 5dc92664391b4c1b18790aaa | SELECT CAST(ARRAY[[[[[['a','bb','ccc']]]]]] as text[]) as "{{{{{{a,bb,ccc}}}}}}" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 642991541d5988ff3a14ce1f | SELECT array_cat(ARRAY[1,2], ARRAY[[3,4],[5,6]]) AS "{{1,2},{3,4},{5,6}}" |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 6582625e8acbcc51fab89565 | -- data-modifying WITH allowed only at the top level SELECT * FROM ( WITH t AS (UPDATE y SET a=a+1 RETURNING *) SELECT * FROM t ) ss |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 65b5034f3524c8ac6fa3f6d6 | select hstore(ARRAY[[['a','g'],['b','h'],['asd','i']]]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 67f880e5a1aaa577a90060e6 | SELECT class, c FROM e_star* x WHERE x.c NOTNULL |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 6f272beff925209382e7eb47 | select * from ((select 2 as v) union all (select 3 as v)) as q1 cross join lateral ((select * from ((select 4 as v) union all (select 5 as v)) as q3) union all (select q1.v) ) as q2 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 6f6c28262ff12a45c3921d8f | -- operators SELECT a FROM arrtest WHERE b = ARRAY[[[113,142],[1,147]]] |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 701b77f93f65be77072717af | SELECT ARRAY(SELECT f.i FROM ( (SELECT d + g.i FROM generate_series(4, 30, 3) d ORDER BY 1) UNION ALL (SELECT d + g.i FROM generate_series(0, 30, 5) d ORDER BY 1) ) f(i) ORDER BY f.i LIMIT 10) FROM... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 70b61d44839c5e2a27d3c92f | select array_length(array[[1,2,3], [4,5,6]], 2) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 73e1c21baaaee18bdb0c59b6 | SELECT num, val, val IS NFC NORMALIZED AS NFC, val IS NFD NORMALIZED AS NFD, val IS NFKC NORMALIZED AS NFKC, val IS NFKD NORMALIZED AS NFKD FROM (VALUES (1, U&'\\00E4bc'), (2, U&'\\0061\\0308bc'), (3,... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 753f0b17ead43276525e642e | select * from iboolpart where a is not unknown |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 7701a448b799102d8dbc076b | SELECT (timestamp with time zone '2000-11-27', timestamp with time zone '2000-11-28') OVERLAPS (timestamp with time zone '2000-11-27 12:00', interval '1 day') AS "True" |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 77aa7e7217d4efaa03a85e4e | select * from ((select a.q1 as x, random() from int8_tbl a where q1 > 0) union all (select b.q2 as x, random() from int8_tbl b where q2 > 0)) ss where x < 0 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 792026bf05353e5b3534a81e | SELECT test_slru_page_write(0x1234500000000, 'Test SLRU 64-bit') |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 7cc00119d8411a0b21a478b7 | SELECT (time '00:00', interval '1 hour') OVERLAPS (time '01:30', interval '1 hour') AS "False" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 7eb47503f7492e1feffd7fcf | SELECT array_positions(ARRAY[[1,2],[3,4]], 4) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 82b4b69a9d000bb0756f9c3e | SELECT U&'\\00E4\\24D1c' IS NFC NORMALIZED AS test_nfc |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 83257a08aad00d0c99c10854 | select foreach_test(ARRAY[[(10,20),(40,69)],[(35,78),(88,76)]]::xy_tuple[]) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 8375e17d0330d41a6f31cf2d | SELECT (timestamp with time zone '2000-11-27', interval '12 hours') OVERLAPS (timestamp with time zone '2000-11-27 12:00', interval '12 hours') AS "False" |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 83ff8988cd5e9c199f43265c | SELECT (timestamp with time zone '2000-11-27', timestamp with time zone '2000-11-28') OVERLAPS (timestamp with time zone '2000-11-27 12:00', timestamp with time zone '2000-11-30') AS "True" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 8618bef730061e5f2c737f12 | SELECT test_slru_page_exists(0x1234500000000) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 8697836859f3dc22510b33d2 | select foreach_test(ARRAY[[[1,2]],[[3,4]]]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 8701a0dc20bdf7ba812236df | select hstore(ARRAY[['a','g','b'],['h','asd','i']]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 873421d41b5290d8cd3bf90c | select * from rtest_v1 where b isnull |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 88af22bde7280c5f8a841f2e | SELECT sum(unique1) over (rows between unbounded.x preceding and unbounded.x following), unique1, four FROM tenk1, (values (1)) as unbounded(x) WHERE unique1 < 10 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 8c7b68d96d6689c2118a5867 | SELECT sum(unique1) over (rows between unbounded(1) preceding and unbounded(1) following), unique1, four FROM tenk1 WHERE unique1 < 10 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 8d87936ad471a0c232018b48 | SELECT * FROM test_type_conversion_array_timestamp(ARRAY[[['2016-09-21 15:34:24.078792-04','2016-10-22 11:34:24.078795-04',NULL], [NULL,'2016-10-21 11:34:25.078792-04','2016-10-21 11:34:24.098792-0... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 8f57590d909393200501cff4 | select armor('', array[['']], array['foo']) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 93e151090ea311d21652e606 | SELECT (timestamp without time zone '2000-11-27', interval '12 hours') OVERLAPS (timestamp without time zone '2000-11-27', interval '12 hours') AS "True" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 955088e13b194a4b55241f30 | select * from iboolpart where a is unknown |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 971f16c75af88b76ccb1715b | SELECT array_sort(ARRAY[[2,4],[2,1],[6,5]]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 98a6db81538e2cbd127226cb | SELECT test_slru_page_delete(0x1234500000030) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 9bdcf352eb002ddcb537e16b | SELECT ARRAY[[['hello','world']]] \|\| ARRAY[[['happy','birthday']]] AS "ARRAY" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 9c4d3622c89385831388bb96 | SELECT test_slru_page_sync(0x1234500000030) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 9c592518d7e3dd8c18b69eb7 | select plperl_sum_array(ARRAY[[[[[[1,2],[3,4]],[[5,6],[7,8]]],[[[9,10],[11,12]], [[13,14],[15,16]]]], [[[[17,18],[19,20]],[[21,22],[23,24]]],[[[25,26],[27,28]],[[29,30],[31,32]]]]], [[[[[1,2],[3,4]... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | a0492fe84ebf3169df533b19 | SELECT test_slru_page_exists(0x1234500000030) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | a059554b77fac4e3915bf574 | select * from unnest2(array[[1,2,3],[4,5,6]]) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | a3fc3782f79da2c2d93f350d | SELECT (timestamp without time zone '2000-11-27', interval '12 hours') OVERLAPS (timestamp without time zone '2000-11-27 12:00', timestamp without time zone '2000-11-30') AS "False" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | a83b390a6cd79d36de5bb959 | SELECT array_position(ARRAY[[1,2],[3,4]], 3) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | a9f19d05e1f0812ad4c2e6ad | select armor('', array['foo'], array[['']]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | acc3666c61ed6d8c539c7f42 | select * from boolpart where a is not unknown |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | b0df8d41cbcff2d401ba7e0c | SELECT (time '00:00', interval '1 hour') OVERLAPS (time '00:30', interval '1 hour') AS "True" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | b2acdf3245205205eef95ec7 | SELECT * FROM test_type_conversion_array_int4(ARRAY[[[1,2,NULL],[NULL,5,6]],[[NULL,8,9],[10,11,12]]]) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | b4b6be0d1fbf0563c34e78a0 | SELECT (timestamp with time zone '2000-11-27', interval '12 hours') OVERLAPS (timestamp with time zone '2000-11-27 12:00', timestamp with time zone '2000-11-30') AS "False" |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | b52c6e8038d910d90e522b77 | SELECT (timestamp without time zone '2000-11-27', timestamp without time zone '2000-11-28') OVERLAPS (timestamp without time zone '2000-11-27 12:00', interval '1 day') AS "True" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | b69358dfef211a983124d290 | SELECT test_slru_page_exists(0x1234500000020) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | b8faa3917a3a457f5bb007e9 | select array_fill(1, array[[1,2],[3,4]]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | bc0bcf3eb1b79099513f7710 | SELECT test_slru_page_readonly(0x1234500000020) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | bd1293c85f9429f0dd4fd6b7 | SELECT (timestamp with time zone '2000-11-27', interval '12 hours') OVERLAPS (timestamp with time zone '2000-11-27', interval '12 hours') AS "True" |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | bdff846187087647770231e0 | SELECT (timestamp with time zone '2000-11-26', timestamp with time zone '2000-11-27') OVERLAPS (timestamp with time zone '2000-11-27 12:00', timestamp with time zone '2000-11-30') AS "False" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | c1428b3b3b5c5256419b6e84 | SELECT array_cat(ARRAY[[3,4],[5,6]], ARRAY[1,2]) AS "{{3,4},{5,6},{1,2}}" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | c1850a2d38c3fca98271de6a | SELECT proname, proargtypes, pronamespace FROM pg_proc WHERE (proname, pronamespace) < ('abs', 1_000_000) ORDER BY proname DESC, proargtypes DESC, pronamespace DESC LIMIT 1 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | c1bc7d964065fa6cc8fc4dea | select heap_force_kill('htab2'::regclass, ARRAY[['(0, 2)']]::tid[]) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | c55c5c3c2965534be98b2e48 | SELECT (timestamp without time zone '2000-11-27', interval '12 hours') OVERLAPS (timestamp without time zone '2000-11-27 12:00', interval '12 hours') AS "False" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | c72a304e3282b176c8411822 | SELECT count(test_slru_page_write(a, 'Test SLRU 64-bit')) FROM generate_series(0x1234500000001, 0x1234500000030, 1) as a |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | caf416b285569e09f2bc39cf | SELECT * FROM test_type_conversion_array_int8(ARRAY[[[1,2,NULL],[NULL,5,6]],[[NULL,8,9],[10,11,12]]]::int8[]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | cc2fd50309421bf428d2c7e6 | select ARRAY[['a','g'],['b','h'],['asd','i']]::hstore |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | cdd78a1079eec9bd1c5d1820 | SELECT test_slru_page_read(0x1234500000000) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | ce4a58bc619730a331fd5ee1 | SELECT test_slru_page_read(0x1234500000020, true) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | d62cf5861378a25986f295cf | select ARRAY[[['a','g'],['b','h'],['asd','i']]]::hstore |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | da0953de0f290c0c5ff878f3 | select 'a=>1 , b=>2, c=>3'::hstore - ARRAY[['b'],['c'],['a']] |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | db452239909bdc3706c0f824 | SELECT test_slru_page_readonly(0x1234500000001) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | dc58656c9ced960c942fe400 | SELECT (timestamp without time zone '2000-11-26', timestamp without time zone '2000-11-27') OVERLAPS (timestamp without time zone '2000-11-27 12:00', timestamp without time zone '2000-11-30') AS "F... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | e5cb740a5fb0dd7a06b48b9b | select foreach_test(ARRAY[[1,2],[3,4]]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | e6e93483e876328ed351cdbe | SELECT * FROM test_type_conversion_array_date(ARRAY[[['2016-09-21','2016-09-22',NULL],[NULL,'2016-10-21','2016-10-22']], [[NULL,'2016-11-21','2016-10-21'],['2015-09-21','2015-09-22','2014-09-21']]]... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | f83f7887c4a67039ccecf1e9 | select 'aa=>1, c=>3, b=>2, d=>4'::hstore -> ARRAY[['b','d'],['aa','c']] |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | fadd5c83de9605fea9e56bd6 | SELECT ARRAY[['a','bc'],['def','hijk']]::text[]::varchar[] AS "{{a,bc},{def,hijk}}" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | fb39079244ed9893a307016e | SELECT * FROM test_type_conversion_array_text(ARRAY[['foo', 'bar'],['foo2', 'bar2']]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_UPDATE_STMT | 25c3493c48cbec2eaf1733a1 | -- let attribute a differ (must be done on rtest_t1 - see above) update rtest_t1 set a = a + 10 where b isnull |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 6d7cda546bc9e1ce8a44d90f | SET XML OPTION CONTENT |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 763b75d9edeab280716214d2 | -- SET XML OPTION SET XML OPTION DOCUMENT |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | d389de9fe57465b653789229 | SET LOCAL TIME ZONE 10.5 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 0cac682a12cc29708e469913 | SHOW transaction_deferrable |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 21c69acd774ac99411761799 | -- passes with role member of pg_read_all_settings SHOW session_preload_libraries |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 309c3d6eb5ed49ffb65d0ba1 | SHOW TIME ZONE |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 4d9c8264bf8bbb9d5d4764be | SHOW is_superuser |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 609b4f46c153dce6727c258e | SHOW custom.my.qualified.guc |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6541ce277725390360aa7416 | SHOW special."weird name" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6b6c8b3bbddfd97dd05a27b4 | SHOW isn.weak |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6e03c1be2a6c79291a9509f7 | SHOW custom.my_guc |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 7668c6fd1f07eb10203d61c0 | -- Checks on creating and manipulation of user defined relations in -- pg_catalog. SHOW allow_system_table_mods |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 8a2a06f6ce026603b69d5cad | SHOW transaction_read_only |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 9bc2d9d68ee109155e89db32 | -- None of the above should have created a placeholder GUC for none.such. SHOW none.such |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a45e57b054a649b6e81996a1 | SHOW DateStyle |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a5729e4f395b2886956a01bc | SHOW plpgsql.extra_foo_warnings |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a577b367a46483d93453aaf9 | SHOW vacuum_cost_delay |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b5da38d64de468721291fd47 | SHOW plperl.on_plperl_init |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b6a7b95e1d83b1bc774ceed0 | -- -- Test cumulative stats system -- -- Must be run after tenk2 has been created (by create_table), -- populated (by create_misc) and indexed (by create_index). -- -- conditio sine qua non SHOW tr... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b7136056163e7facc911cb94 | -- Make sure that the local settings have retained their values in spite -- of shenanigans on the connection. SHOW datestyle |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b738855d8be91c790fe9a5de | SHOW transaction_isolation |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | c9e8af7ad004155146b8955b | SHOW search_path |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | cb6de80afd24796f97ee6add | SHOW intervalstyle |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | df48f7567739acc6f1cd7cbd | SHOW TimeZone |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | e0e973001836ffea0a90d95f | SHOW custom."bad-guc" |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | e964eccb7d846c0cb6040a30 | -- -- Verify correct calculation of checksums -- -- Postgres' checksum algorithm produces different answers on little-endian -- and big-endian machines. The results of this test also vary depending... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | fe9c493278ec4c922fcda8f5 | -- -- Commit Timestamp -- SHOW track_commit_timestamp |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_VIEW_STMT | a0ca2fbcf42f7d0309ef3f51 | -- reverse-listing of various special function syntaxes required by SQL create view tt201v as select ('2022-12-01'::date + '1 day'::interval) at time zone 'UTC' as atz, extract(day from now()) as e... |
 | TYPE_MISMATCH | PG_QUERY__NODE__NODE_REASSIGN_OWNED_STMT | 2e1439bc6ee75ff24beee170 | REASSIGN OWNED BY regress_dep_user1 TO regress_dep_user2 |
 | TYPE_MISMATCH | PG_QUERY__NODE__NODE_REASSIGN_OWNED_STMT | 314472a8d2397328b1a2a17a | REASSIGN OWNED BY regress_dump_test_super TO CURRENT_ROLE |
@@ -3056,6 +2893,7 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 40da6e905df664c907d34a6d | -- test pushdown of non-degenerate HAVING clause that does not reference any -- columns that are nullable by grouping sets explain (costs off) select a, b, count(*) from gstest2 group by grouping s... |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 421cde5cac336c9fd7a473d3 | EXPLAIN (COSTS OFF) -- VtA allows NULLs in the list SELECT ten FROM onek WHERE sin(two)+four IN (VALUES (sin(0.5)), (NULL), (2)) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 43c6a114cace72874337fa3a | explain (verbose, costs off) select null::int[] union all select null::int[] union all select null::bigint[] |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 44283f06afae43f5513c8c1e | -- -- Similar to the previous test case, but this time it's a backwards scan -- using a < RowCompare. Must use the <= strategy (and not the < strategy). -- explain (costs off) SELECT proname, proar... |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 444cd1506f5927ef1fce0772 | explain (verbose, costs off) select 1 from emp1 t1 left join ((select 1 as x, * from emp1 t2) s1 inner join (select * from emp1 t3) s2 on s1.id = s2.id) on true where s1.x = 1 |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 451dc2fec7169240855c1603 | -- Positive: function with same collation as GROUP BY EXPLAIN (COSTS OFF) SELECT x, count(*) FROM test3ci GROUP BY x HAVING upper(x) = 'ABC' COLLATE case_insensitive |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 455d16292d136cfbb69e21ce | explain (costs off) select t1.unique1,t2.unique1 from tenk1 t1 inner join tenk1 t2 on t1.two = t2.two and t1.unique1 = (select min(unique1) from tenk1 where t2.unique1=unique1) where t1.unique1 < 1... |
@@ -3751,6 +3589,7 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | fcbd1355054826277a76a789 | -- with a conflict INSERT INTO temporal3 (id, valid_at) VALUES ('[1,2)', daterange('2005-01-01', '2006-01-01')) ON CONFLICT DO NOTHING |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | fdd300c0613bd76e71f4444e | INSERT INTO temporal_fk_mltrng2mltrng (id, valid_at, parent_id) VALUES ('[1,2)', datemultirange(daterange('2018-01-02', '2018-02-01')), '[1,2)') |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | ff45be2147ca8572ef2f616b | insert into t values (1, 2) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | fff040341e4a1456c3de7ef8 | INSERT INTO onek_with_null(unique1, unique2) VALUES (NULL, -1), (NULL, 2_147_483_647), (NULL, NULL), (100, NULL), (500, NULL) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_MERGE_STMT | 0e654b97e54c9dcb831677fa | MERGE INTO target t USING source AS s ON t.tid = s.sid WHEN MATCHED AND t.balance > s.delta THEN UPDATE SET balance = t.balance - s.delta WHEN MATCHED THEN UPDATE SET balance = 0 WHEN NOT MATCHED T... |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_MERGE_STMT | 2b338b23007ee6be20ba9e22 | merge into part_abc_view pt using (select stable_one() + 1 as pid) as q join part_abc_2 pt2 on (q.pid = pt2.a) on pt.a = stable_one() + 2 when not matched then insert values (1, 'd', false) returni... |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_MERGE_STMT | 3eb44afaf2645344d6dcea2a | MERGE INTO rw_view2 t USING (SELECT x, 'R'\|\|x FROM generate_series(0,3) x) AS s(a,b) ON t.a = s.a WHEN MATCHED AND t.a <= 1 THEN DELETE WHEN MATCHED THEN UPDATE SET b = s.b WHEN NOT MATCHED AND s.a... |
@@ -4394,6 +4233,7 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 96b963d5316a0032a22bc8ad | SELECT to_char('1235'::float4, 'rn') |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 96fc3cc3b36e8bd625d67a85 | SELECT has_table_privilege('regress_readallstats','pg_aios','SELECT') |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 9715fb19fa96b11ca45b11bf | SELECT relpages FROM pg_class WHERE oid = 'stats_import.part_parent_i'::regclass |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 971f16c75af88b76ccb1715b | SELECT array_sort(ARRAY[[2,4],[2,1],[6,5]]) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 9723a0a58329dd42d38ed9d7 | SELECT pg_get_logical_snapshot_info('../snapshots/0-40796E18.snap') |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 976208a53e13223c3244b898 | SELECT * FROM test_squash a, test_squash b WHERE a.id = ANY (array[1, ((b.id + b.id * 2)), 5]) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 977cf2f54ea2255cf6b64a09 | SELECT count(*) FROM tenk1 WHERE hundred = 42 AND (thousand = 42 OR thousand = 41 OR thousand = 99 AND tenthous = 2) |
@@ -4539,6 +4379,7 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c152b9c6aaae7879559fa1f8 | select explain_filter('explain verbose select sum(unique1) over w1, sum(unique2) over (w1 order by hundred), sum(tenthous) over (w1 order by hundred rows 10 preceding) from tenk1 window w1 as (part... |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1692ec45f1bcd102dd13059 | SELECT a.attname, s.stainherit, s.stanullfrac, s.stawidth, s.stadistinct, s.stakind1, s.stakind2, s.stakind3, s.stakind4, s.stakind5, s.staop1, s.staop2, s.staop3, s.staop4, s.staop5, s.stacoll1, s... |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c170119d8fca0c5c62ae2298 | SELECT 'xAb' !~* '[c-d]' COLLATE PG_UNICODE_FAST |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1850a2d38c3fca98271de6a | SELECT proname, proargtypes, pronamespace FROM pg_proc WHERE (proname, pronamespace) < ('abs', 1_000_000) ORDER BY proname DESC, proargtypes DESC, pronamespace DESC LIMIT 1 |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1dc28e5f940b0ab702331de | SELECT to_number('LXC', 'RN') |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1eea14dfcbedceff3071063 | SELECT pg_catalog.pg_restore_attribute_stats( 'schemaname', 'stats_import', 'relname', 'nope', 'attname', 'id', 'inherited', false::boolean, 'null_frac', 0.1::real) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1f1f5d0099ef46fb60a374b | SELECT explain_filter($$ EXPLAIN (DEBUG, COSTS OFF) INSERT INTO vegetables (name, genus) VALUES ('Brotero''s carrot', 'brassica') RETURNING id $$) |
@@ -5013,6 +4854,7 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | f5d3e908ca015a0cec81679b | -- from timezone_abbreviations SET timezone = 'America/Montevideo' |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | f8df4d44e2f17213c6326e62 | SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY, READ WRITE |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | fc56a3ee91dc23d55af2573b | set local enable_bitmapscan = off |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6b6c8b3bbddfd97dd05a27b4 | SHOW isn.weak |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VIEW_STMT | 014f15d121ce8b14a254d3fc | CREATE VIEW pg_shmem_allocations_numa AS SELECT * FROM pg_get_shmem_allocations_numa() |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VIEW_STMT | 0534b45ad8db4e617d9c0851 | CREATE VIEW pg_replication_slots AS SELECT L.slot_name, L.plugin, L.slot_type, L.datoid, D.datname AS database, L.temporary, L.active, L.active_pid, L.xmin, L.catalog_xmin, L.restart_lsn, L.confirm... |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VIEW_STMT | 07be7fd8f62f9e4ca97b584a | -- Create a view for convenient access. CREATE VIEW pg_buffercache_numa AS SELECT P.* FROM pg_buffercache_numa_pages() AS P (bufferid integer, os_page_num bigint, numa_node integer) |
@@ -5094,8 +4936,11 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 663d123df1d48c5423a418e2 | SET work_mem FROM CURRENT |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | a57b18b744c2f48fedc760dd | SET LOCAL SESSION AUTHORIZATION 'regress_stat_set_1' |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | efa1b85c4bda6d329cfe770a | SET LOCAL SESSION AUTHORIZATION 'regress_stat_set_2' |
-| PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | fff040341e4a1456c3de7ef8 | INSERT INTO onek_with_null(unique1, unique2) VALUES (NULL, -1), (NULL, 2_147_483_647), (NULL, NULL), (100, NULL), (500, NULL) |
+| PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 3e97fad4c86f8610ecd5ec00 | INSERT INTO zerocol SELECT RETURNING old.*, new.*, * |
+| PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | b269e341f499d75cf1d8cf66 | INSERT INTO zerocol SELECT RETURNING old.tableoid::regclass, old.ctid, new.tableoid::regclass, new.ctid, ctid, * |
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | df5ab9de4096a79d0a2bcbef | LOAD 'pg_overexplain' |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 2442b608284e5dff96ac99c7 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$5$rounds=1400$anotherlongsaltstring') = '$5$rounds=1400$anotherlongsalts$Rx.j8H.h8HjEDGomFU8... |
+| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4414b8358396adc3491bb8e9 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$6$rounds=1400$anotherlongsaltstring') = '$6$rounds=1400$anotherlongsalts$POfYwTEok97VWcjxIiS... |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_ALTER_TABLE_STMT | 9561b52e5be5e680ed62a2fe | -- this should fail alter table renameColumn add column y int check (x > 0) not enforced enforced |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_FUNCTION_STMT | 02c1feda5a273db2fd42d0ec | CREATE OR REPLACE FUNCTION regexp_replace(string citext, pattern citext, replacement text, flags text) returns TEXT LANGUAGE SQL IMMUTABLE STRICT PARALLEL SAFE RETURN pg_catalog.regexp_replace( $1:... |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_FUNCTION_STMT | 07e9dfbff7c03eafa8e4cba1 | CREATE OR REPLACE FUNCTION replace( citext, citext, citext ) RETURNS TEXT LANGUAGE SQL IMMUTABLE STRICT PARALLEL SAFE RETURN pg_catalog.regexp_replace( $1::text, pg_catalog.regexp_replace($2::text,... |
@@ -5114,15 +4959,7 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_FUNCTION_STMT | ce6259a312f5e882727e5989 | CREATE OR REPLACE FUNCTION regexp_split_to_array(string citext, pattern citext) RETURNS TEXT[] LANGUAGE SQL IMMUTABLE STRICT PARALLEL SAFE RETURN pg_catalog.regexp_split_to_array( $1::text, $2::tex... |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_FUNCTION_STMT | dfc4a6953697f459dd196a71 | CREATE OR REPLACE FUNCTION strpos( citext, citext ) RETURNS INT LANGUAGE SQL IMMUTABLE STRICT PARALLEL SAFE RETURN pg_catalog.strpos( pg_catalog.lower( $1::text ), pg_catalog.lower( $2::text ) ) |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_CREATE_FUNCTION_STMT | f3d19683f78af2a29e954f3d | CREATE OR REPLACE FUNCTION xpath_nodeset(text,text,text) RETURNS text LANGUAGE SQL STRICT IMMUTABLE PARALLEL SAFE RETURN xpath_nodeset($1, $2, ''::text, $3) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 44283f06afae43f5513c8c1e | -- -- Similar to the previous test case, but this time it's a backwards scan -- using a < RowCompare. Must use the <= strategy (and not the < strategy). -- explain (costs off) SELECT proname, proar... |
 | TRAILING_INPUT | PG_QUERY__NODE__NODE_EXPLAIN_STMT | c79a810f9f1c2a65e80ebeae | EXPLAIN (COSTS OFF) (WITH a AS (SELECT 4) (SELECT 1, 2)) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_INSERT_STMT | 3e97fad4c86f8610ecd5ec00 | INSERT INTO zerocol SELECT RETURNING old.*, new.*, * |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_INSERT_STMT | b269e341f499d75cf1d8cf66 | INSERT INTO zerocol SELECT RETURNING old.tableoid::regclass, old.ctid, new.tableoid::regclass, new.ctid, ctid, * |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 2442b608284e5dff96ac99c7 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$5$rounds=1400$anotherlongsaltstring') = '$5$rounds=1400$anotherlongsalts$Rx.j8H.h8HjEDGomFU8... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 4414b8358396adc3491bb8e9 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$6$rounds=1400$anotherlongsaltstring') = '$6$rounds=1400$anotherlongsalts$POfYwTEok97VWcjxIiS... |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | 971f16c75af88b76ccb1715b | SELECT array_sort(ARRAY[[2,4],[2,1],[6,5]]) |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_SELECT_STMT | c1850a2d38c3fca98271de6a | SELECT proname, proargtypes, pronamespace FROM pg_proc WHERE (proname, pronamespace) < ('abs', 1_000_000) ORDER BY proname DESC, proargtypes DESC, pronamespace DESC LIMIT 1 |
-| TRAILING_INPUT | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6b6c8b3bbddfd97dd05a27b4 | SHOW isn.weak |
 | TYPE_MISMATCH | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 096f4b0b73310691abeadfe7 | reset rls_test.blah |
 | TYPE_MISMATCH | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 3747b884a086d1d9ec428b7d | RESET vacuum_truncate |
 | TYPE_MISMATCH | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 4b8498aed90d75217b2f8c13 | RESET pgcrypto.builtin_crypto_enabled |
@@ -5136,33 +4973,192 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 
 | Previous | Current | Oracle Node | ID | SQL |
 | --- | --- | --- | --- | --- |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 1ae30f65b161516689dc9b07 | select *,character_length(用語) from 計算機用語 |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 1d38c100426f015fbf060d09 | select * from 計算機用語 where 用語 ~* 'コンピュータ[デグ]' |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 22af652eb3a84169f1363ad7 | select *,position('デ' in 用語) from 計算機用語 |
-| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DROP_STMT | 278ddd66feb40996ffba503e | drop table 計算機用語 |
-| PARTIAL | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | 2852eccba6ac4adf3cb81068 | insert into 計算機用語 values('コンピュータグラフィックス','分B10中') |
-| PARTIAL | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | 687a915c1b971b946a48da92 | insert into 計算機用語 values('コンピュータディスプレイ','機A01上') |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8f446acafba8601f238956f3 | select * from 計算機用語 where 分類コード like '_Z%' |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 99aa9b1fedd8e79b004e38dc | select * from 計算機用語 where 分類コード ~* '人z01下' |
-| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INDEX_STMT | ae845886aca7b8f1176c7801 | create index 計算機用語index2 on 計算機用語 using hash (分類コード) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | af6390317ba0d7d8854d07a7 | select *,substring(用語 from 10 for 4) from 計算機用語 |
-| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_STMT | b61f8504e316d3b54e162ab7 | create table 計算機用語 (用語 text, 分類コード varchar, 備考1Aだよ char(16)) |
-| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INDEX_STMT | b7c15dc007ada6fa77dd4d6e | create index 計算機用語index1 on 計算機用語 using btree (用語) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | ce7da3e2130168aef6c19eb9 | select *,octet_length(用語) from 計算機用語 |
-| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VACUUM_STMT | d000619583de4f04de5994cc | vacuum 計算機用語 |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | d8a215ade168c188f2a65818 | select * from 計算機用語 |
-| PARTIAL | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | e2d63e3201f2cf3bef49b5f6 | insert into 計算機用語 values('コンピュータプログラマー','人Z01下') |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | ef06fdedf511011e4a3f3d66 | select * from 計算機用語 where 用語 ~ 'コンピュータ[デグ]' |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | f3456f7f77637b07a7bb3fe4 | select * from 計算機用語 where 分類コード like '_Z01_' |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | fa7c7d692b7dd19ceddcaaec | select * from 計算機用語 where 分類コード = '人Z01下' |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 02b5ef6d7c48911df3b1ddeb | DO LANGUAGE plpgsql $$ BEGIN -- this is a SELECT PERFORM 'hello world'::TEXT; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 049801ac86ec45cf7b7edb86 | DO LANGUAGE plpgsql $$ DECLARE my_schema pg_catalog.text := pg_catalog.quote_ident(pg_catalog.current_schema()); old_path pg_catalog.text := pg_catalog.current_setting('search_path'); BEGIN -- for ... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 08be288f282ef69b0f8faa1e | DO $$ warn $_SHARED{init} $$ language plperlu |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 0961b28f93124d936d6fd2d9 | DO $$ DECLARE o int; a int[] := ARRAY[1,2,3,2,3,1,2]; BEGIN o := array_position(a, 2); WHILE o IS NOT NULL LOOP RAISE NOTICE '%', o; o := array_position(a, 2, o + 1); END LOOP; END $$ LANGUAGE plpgsql |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 0cac682a12cc29708e469913 | SHOW transaction_deferrable |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 0d2ab2df708ddfff99e001a0 | DO LANGUAGE plpgsql $$ BEGIN ROLLBACK; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; FOR i IN 0..3 LOOP RAISE INFO 'transaction_isolation = %', current_setting('transaction_isolation'); INSERT I... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 10b37c7f180752175717c873 | DO $$ qx("/nonesuch"); $$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 124c83969dc3db708742dacb | SELECT ARRAY[[1,2],[3,4]] \|\| ARRAY[5,6] AS "{{1,2},{3,4},{5,6}}" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 142879aaf2ade97141dd1403 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COPY copy1 FROM stdin'; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 18e7bdfe22cb1ae5584196ad | SELECT class, aa FROM a_star* x WHERE aa ISNULL |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 1dfddd45b17864e9c109ab3e | select percentile_disc(array[[null,1,0.5],[0.75,0.25,null]]) within group (order by thousand) from tenk1 |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 1e89287784be0bb489d60f97 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 20f0fdb14a4df80572ea7b58 | DO LANGUAGE plperl $$ # this insert will fail during commit: spi_exec_query("INSERT INTO testfk VALUES (0)"); spi_commit(); elog(WARNING, 'should not get here'); $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 21c69acd774ac99411761799 | -- passes with role member of pg_read_all_settings SHOW session_preload_libraries |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 2256833852fc2907c1b14884 | DO LANGUAGE plpgsql $$ BEGIN MERGE INTO target t USING source AS s ON t.tid = s.sid WHEN MATCHED AND t.balance > s.delta THEN UPDATE SET balance = t.balance - s.delta; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 25a1affaa31030310c575146 | DO $do$ use warnings FATAL => qw(void) ; my @y; sort @y; 1; $do$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_UPDATE_STMT | 25c3493c48cbec2eaf1733a1 | -- let attribute a differ (must be done on rtest_t1 - see above) update rtest_t1 set a = a + 10 where b isnull |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 27b6ef8e1eab255381c3aa8e | SELECT pg_typeof(ARRAY[['a','bc'],['def','hijk']]::text[]::varchar[]) AS "character varying[]" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | 2981235bcd8c51c0865fbfab | COPY bool_test FROM STDIN NULL 'null' |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 2c40c98f9d685e0fc642dbc1 | -- expressions SELECT t.f[1][3][1] AS "131", t.f[2][2][1] AS "221" FROM ( SELECT ARRAY[[[111,112],[121,122],[131,132]],[[211,212],[221,122],[231,232]]] AS f ) AS t |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 2c6c8abec93b7542fe3e1845 | SELECT test_slru_page_truncate(0x1234500000020) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 2e0a6db2823f1320800363d5 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COMMIT'; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 309c3d6eb5ed49ffb65d0ba1 | SHOW TIME ZONE |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 311f811fdfed715c181f7539 | DO $do$ use strict; my $name = "foo"; my $ref = $$name; $do$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 322f8be79dabd8a27596cf0b | DO $do$ my $testlog = "/tmp/pgplperl_test.log"; warn "Run test, then examine contents of $testlog (which must already exist)\\n"; return unless -f $testlog; use IO::Handle; # for autoflush open my $... |
+| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | 3248857831e7e2f46e4d9d03 | COPY (SELECT * FROM copy_t ORDER BY a ASC) TO STDOUT WITH DELIMITER ',' |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 337fd15643534939c887a456 | DO $$ BEGIN SELECT plpy_raise_spiexception_override(); EXCEPTION WHEN SQLSTATE 'SILLY' THEN -- NOOP END $$ LANGUAGE plpgsql |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 35d18165dfe127a5be07c581 | select array_length(array[[1,2,3], [4,5,6]], 1) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 399f2307391dd7978b798789 | SELECT ARRAY[[[[[['hello'],['world']]]]]] |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 3f781cb99fd2b23e7ccc7a0c | DO $$ plpy.info('wrong sqlstate', sqlstate='54444A') $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 3f9c2fdcd4f4433183ffb1a1 | select array_length(array[[1,2,3], [4,5,6]], 3) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 3ffb69095e1b8cd7e4da1259 | SELECT * FROM test_type_conversion_array_int4(ARRAY[[1,2,3],[4,5,6]]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 4084edf515782d4568b0c800 | DO LANGUAGE plpgsql $$ BEGIN BEGIN INSERT INTO test1 (a) VALUES (1); ROLLBACK; INSERT INTO test1 (a) VALUES (1/0); ROLLBACK; EXCEPTION WHEN division_by_zero THEN RAISE NOTICE 'caught division_by_ze... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 40b7d3a6ea0c6f2a9c2b43bf | select array_length(array[[1,2,3], [4,5,6]], 0) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 4318a456beea348bb55cd576 | DO LANGUAGE plpython3u $$ for i in range(0, 10): plpy.execute("INSERT INTO test1 (a) VALUES (%d)" % i) if i % 2 == 0: plpy.commit() else: plpy.rollback() $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 44283f06afae43f5513c8c1e | -- -- Similar to the previous test case, but this time it's a backwards scan -- using a < RowCompare. Must use the <= strategy (and not the < strategy). -- explain (costs off) SELECT proname, proar... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 491142a81a2dc774e7a2bf90 | DO LANGUAGE plperl $$ foreach my $i (0..9) { spi_exec_query("INSERT INTO test1 (a) VALUES ($i)"); if ($i % 2 == 0) { spi_commit(); } else { spi_rollback(); } } $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 4a45acee114568e59c834431 | select ARRAY[['a','g','b'],['h','asd','i']]::hstore |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 4bcbb66d20f4edb1a0c14549 | DO $$ warn 42 $$ language plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 4d9c8264bf8bbb9d5d4764be | SHOW is_superuser |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 50c7f44257f58ed5afabb829 | DO LANGUAGE plpgsql $$ BEGIN SAVEPOINT foo; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 52a5e90c318c611438633843 | SELECT * FROM f_star* x WHERE x.c ISNULL |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 544cc5aa10b86450ef553087 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN CALL test_proc6(2, x + 1, y); -- error RAISE INFO 'x = %, y = %', x, y; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 587294f8ac1a48977477763d | select delete('a=>1 , b=>2, c=>3'::hstore, ARRAY[['b'],['c'],['a']]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 5ae6404a272148d9ba5132c7 | select hstore(ARRAY[['a','g'],['b','h'],['asd','i']]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 5dc92664391b4c1b18790aaa | SELECT CAST(ARRAY[[[[[['a','bb','ccc']]]]]] as text[]) as "{{{{{{a,bb,ccc}}}}}}" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 5e18bfe9d1c7767e70db9254 | DO $$ try: plpy.execute("select raise_exception(_message => 'my message', _sqlstate => 'XX987', _hint => 'some hint', _table_name => 'users_tab', _datatype_name => 'user_type')") except Exception a... |
+| PARTIAL | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | 5f685f584deb7838d72c3d65 | INSERT INTO arrtest2 VALUES( ARRAY[[[113,142],[1,147]]], ARRAY[1.1,1.2,1.3]::float8[], ARRAY[1.1,1.2,1.3], ARRAY[[['aaa','aab'],['aba','abb'],['aca','acb']],[['baa','bab'],['bba','bbb'],['bca','bcb... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 609b4f46c153dce6727c258e | SHOW custom.my.qualified.guc |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 618b9374b0caa06bdb8cc481 | DO $$ BEGIN DELETE FROM stats_track_tab; END; $$ LANGUAGE plpgsql |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 642991541d5988ff3a14ce1f | SELECT array_cat(ARRAY[1,2], ARRAY[[3,4],[5,6]]) AS "{{1,2},{3,4},{5,6}}" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6541ce277725390360aa7416 | SHOW special."weird name" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 65b5034f3524c8ac6fa3f6d6 | select hstore(ARRAY[[['a','g'],['b','h'],['asd','i']]]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 67f880e5a1aaa577a90060e6 | SELECT class, c FROM e_star* x WHERE x.c NOTNULL |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 67fbd00460820a9a7034bf06 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) plpy.commit() $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 68e39bcdc6a5f4601324e615 | -- these are to check syntax error reporting DO LANGUAGE plpgsql $$begin return 1; end$$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 6b3e6486097148a5eb3ae267 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) plpy.rollback() $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6b6c8b3bbddfd97dd05a27b4 | SHOW isn.weak |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6e03c1be2a6c79291a9509f7 | SHOW custom.my_guc |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 6e0c414af464374a0b861865 | DO $$ use blib; $$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 6f6c28262ff12a45c3921d8f | -- operators SELECT a FROM arrtest WHERE b = ARRAY[[[113,142],[1,147]]] |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 70b61d44839c5e2a27d3c92f | select array_length(array[[1,2,3], [4,5,6]], 2) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 7664b2dfd27cba148cf893ef | -- plperl should not be able to affect the process environment DO $$ $ENV{TEST_PLPERL_ENV_FOO} = "shouldfail"; untie %ENV; $ENV{TEST_PLPERL_ENV_FOO} = "testval"; my $penv = spi_exec_query("select u... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 7668c6fd1f07eb10203d61c0 | -- Checks on creating and manipulation of user defined relations in -- pg_catalog. SHOW allow_system_table_mods |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 7677dbfe0654206bcb885a58 | do language plperl $$ elog(NOTICE, ${^TAINT}); $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 792026bf05353e5b3534a81e | SELECT test_slru_page_write(0x1234500000000, 'Test SLRU 64-bit') |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 7cf9ba78b306548cfce55433 | DO LANGUAGE plpgsql $$ BEGIN CREATE TABLE test3 (y int UNIQUE DEFERRABLE INITIALLY DEFERRED); COMMIT; INSERT INTO test3 (y) VALUES (1); COMMIT; INSERT INTO test3 (y) VALUES (1); INSERT INTO test3 (... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 7eb47503f7492e1feffd7fcf | SELECT array_positions(ARRAY[[1,2],[3,4]], 4) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DELETE_STMT | 7fb55a2b470fca526d957f3f | delete from rtest_v1 where b isnull |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 7fbc088cf6dbad577bb27e9b | DO LANGUAGE plpgsql $$ BEGIN COPY copy1 FROM stdin; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 83257a08aad00d0c99c10854 | select foreach_test(ARRAY[[(10,20),(40,69)],[(35,78),(88,76)]]::xy_tuple[]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 84132d3ceac5de362724f74c | DO LANGUAGE plpgsql $$ BEGIN SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 8512b7b7dcb92edda55a8ee2 | DO $$ $a = 'This is a test'; elog(NOTICE, $a); $$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8618bef730061e5f2c737f12 | SELECT test_slru_page_exists(0x1234500000000) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8697836859f3dc22510b33d2 | select foreach_test(ARRAY[[[1,2]],[[3,4]]]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8701a0dc20bdf7ba812236df | select hstore(ARRAY[['a','g','b'],['h','asd','i']]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 8710801f6ea4051d1d7264d2 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN CALL test_proc6(2, x, y); RAISE INFO 'x = %, y = %', x, y; CALL test_proc6(2, c => y, b => x); RAISE INFO 'x = %, y = %', x, y; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 873421d41b5290d8cd3bf90c | select * from rtest_v1 where b isnull |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 88124b05b6d3c05a4ce06e54 | DO $$ try: plpy.error(message = 'my message', sqlstate = 'XX987', hint = 'some hint', table_name = 'users_tab', datatype_name = 'user_type') except Exception as e: plpy.info('sqlstate: %s, hint: %s... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 8a2a06f6ce026603b69d5cad | SHOW transaction_read_only |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 8ad9e985801ef9da006e3c15 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) if row['x'] % 2 == 0: plpy.commit() else: plpy.rollb... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 8ce1fd0ae9818ebf6b00610b | DO LANGUAGE plpgsql $$ BEGIN COMMIT; END $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8d87936ad471a0c232018b48 | SELECT * FROM test_type_conversion_array_timestamp(ARRAY[[['2016-09-21 15:34:24.078792-04','2016-10-22 11:34:24.078795-04',NULL], [NULL,'2016-10-21 11:34:25.078792-04','2016-10-21 11:34:24.098792-0... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8f57590d909393200501cff4 | select armor('', array[['']], array['foo']) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 902d3161e38353cf81224620 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN FOR i IN 1..5 LOOP CALL test_proc6(i, x, y); RAISE INFO 'x = %, y = %', x, y; END LOOP; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 921b621eba6635f6646a4b21 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 926d74b1e8a5ec56942e48bd | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN UPDATE test2 SET x = x * 2 RETURNING x LOOP INSERT INTO test1 (a) VALUES (r.x); ROLLBACK; END LOOP; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 958d01eb1fba5af44e4346e0 | DO $$ open my $fh, "</nonesuch"; $$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 971f16c75af88b76ccb1715b | SELECT array_sort(ARRAY[[2,4],[2,1],[6,5]]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 98a6db81538e2cbd127226cb | SELECT test_slru_page_delete(0x1234500000030) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 98d1f69ac062f1a3ac4f083f | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); COMMIT; END LOOP; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 9b1c426dfbdcbaf51b4e57b6 | -- all partitions pruned explain (costs off) select * from rparted_by_int2 where a > 100_000_000_000_000 |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 9bc2d9d68ee109155e89db32 | -- None of the above should have created a placeholder GUC for none.such. SHOW none.such |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 9bdcf352eb002ddcb537e16b | SELECT ARRAY[[['hello','world']]] \|\| ARRAY[[['happy','birthday']]] AS "ARRAY" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 9c4d3622c89385831388bb96 | SELECT test_slru_page_sync(0x1234500000030) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 9c592518d7e3dd8c18b69eb7 | select plperl_sum_array(ARRAY[[[[[[1,2],[3,4]],[[5,6],[7,8]]],[[[9,10],[11,12]], [[13,14],[15,16]]]], [[[[17,18],[19,20]],[[21,22],[23,24]]],[[[25,26],[27,28]],[[29,30],[31,32]]]]], [[[[[1,2],[3,4]... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 9fb3e43474950911ae7b54d9 | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT a FROM test1 FOR UPDATE LOOP UPDATE test1 SET b = b \|\| ' ' \|\| b WHERE a = r.a; COMMIT; END LOOP; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | a0492fe84ebf3169df533b19 | SELECT test_slru_page_exists(0x1234500000030) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | a059554b77fac4e3915bf574 | select * from unnest2(array[[1,2,3],[4,5,6]]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a45e57b054a649b6e81996a1 | SHOW DateStyle |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | a4cf94af83e1fdb33bc49f4c | DO LANGUAGE plpython3u $$ # this insert will fail during commit: plpy.execute("INSERT INTO testfk VALUES (0)") plpy.commit() plpy.warning('should not get here') $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a5729e4f395b2886956a01bc | SHOW plpgsql.extra_foo_warnings |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a577b367a46483d93453aaf9 | SHOW vacuum_cost_delay |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | a83b390a6cd79d36de5bb959 | SELECT array_position(ARRAY[[1,2],[3,4]], 3) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | a9f19d05e1f0812ad4c2e6ad | select armor('', array['foo'], array[['']]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | abb1e021365b61899ce8d1e4 | DO LANGUAGE plpgsql $$ BEGIN PERFORM 1; RAISE INFO '%', current_setting('transaction_isolation'); COMMIT; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; PERFORM 1; RAISE INFO '%', current_setting... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | aee4429c13d4a0f98391c91a | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); IF r.x % 2 = 0 THEN COMMIT; ELSE ROLLBACK; END IF; END LOOP; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | af14068f885fb027cf1c1f56 | COPY bitwise_test FROM STDIN NULL 'null' |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | b2acdf3245205205eef95ec7 | SELECT * FROM test_type_conversion_array_int4(ARRAY[[[1,2,NULL],[NULL,5,6]],[[NULL,8,9],[10,11,12]]]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b385f2e4be3037daa14412ad | DO LANGUAGE plpgsql $$ BEGIN ROLLBACK; CALL transaction_test9(); END $$ |
+| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | b52f0ce5a44e02c0373dc963 | COPY copy_rel_to TO STDOUT WITH DELIMITER ',' |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b575a13c9dc201e1a11fe473 | DO $$ plpy.info('other types', detail=(10, 20)) $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b58b4adcdbfe8c991c7ada1c | DO LANGUAGE plpgsql $$ DECLARE x constant int := 3; y int := 4; BEGIN CALL test_proc6(2, x, y); -- error because x is constant END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b5da38d64de468721291fd47 | SHOW plperl.on_plperl_init |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b655f730931785625c9021c3 | DO LANGUAGE plpgsql $$ BEGIN FOR i IN 0..9 LOOP INSERT INTO test1 (a) VALUES (i); IF i % 2 = 0 THEN COMMIT; ELSE ROLLBACK; END IF; END LOOP; END $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | b69358dfef211a983124d290 | SELECT test_slru_page_exists(0x1234500000020) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b6a7b95e1d83b1bc774ceed0 | -- -- Test cumulative stats system -- -- Must be run after tenk2 has been created (by create_table), -- populated (by create_misc) and indexed (by create_index). -- -- conditio sine qua non SHOW tr... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b7136056163e7facc911cb94 | -- Make sure that the local settings have retained their values in spite -- of shenanigans on the connection. SHOW datestyle |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b738855d8be91c790fe9a5de | SHOW transaction_isolation |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b855a93612397f7600f9357b | -- COPY TO/FROM not authorized from client. DO LANGUAGE plpgsql $$ BEGIN COPY copy1 TO stdout; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | b8faa3917a3a457f5bb007e9 | select array_fill(1, array[[1,2],[3,4]]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | b9dc1147343f842033bb8e46 | explain (costs off) select * from lparted_by_int2 where a = 100_000_000_000_000 |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | bc0bcf3eb1b79099513f7710 | SELECT test_slru_page_readonly(0x1234500000020) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | bebc271924f77afe9def6ace | DO $$ basket = ['apple', 'orange', 'apple', 'pear', 'orange', 'banana'] plpy.info('other types', detail=basket) $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1428b3b3b5c5256419b6e84 | SELECT array_cat(ARRAY[[3,4],[5,6]], ARRAY[1,2]) AS "{{3,4},{5,6},{1,2}}" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1850a2d38c3fca98271de6a | SELECT proname, proargtypes, pronamespace FROM pg_proc WHERE (proname, pronamespace) < ('abs', 1_000_000) ORDER BY proname DESC, proargtypes DESC, pronamespace DESC LIMIT 1 |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1bc7d964065fa6cc8fc4dea | select heap_force_kill('htab2'::regclass, ARRAY[['(0, 2)']]::tid[]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | c2b9fafe9f1b8c51e1cfbc80 | DO LANGUAGE plperl $$ # this insert will fail during commit: spi_exec_query("INSERT INTO testfk VALUES (0)"); eval { spi_commit(); }; if ($@) { elog(INFO, $@); } # these inserts should work: spi_ex... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c72a304e3282b176c8411822 | SELECT count(test_slru_page_write(a, 'Test SLRU 64-bit')) FROM generate_series(0x1234500000001, 0x1234500000030, 1) as a |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | c95e425ee244ce1d4446f549 | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (12/(r.x-2)); COMMIT; END LOOP; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | c9abc089f9cbaff6b12fcaf4 | DO LANGUAGE plpython3u $$ # this insert will fail during commit: plpy.execute("INSERT INTO testfk VALUES (0)") try: plpy.commit() except Exception as e: plpy.info('sqlstate: %s' % (e.sqlstate)) # t... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | c9e8af7ad004155146b8955b | SHOW search_path |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | caf416b285569e09f2bc39cf | SELECT * FROM test_type_conversion_array_int8(ARRAY[[[1,2,NULL],[NULL,5,6]],[[NULL,8,9],[10,11,12]]]::int8[]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | cb6de80afd24796f97ee6add | SHOW intervalstyle |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | cc2fd50309421bf428d2c7e6 | select ARRAY[['a','g'],['b','h'],['asd','i']]::hstore |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | cdd78a1079eec9bd1c5d1820 | SELECT test_slru_page_read(0x1234500000000) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | ce4a58bc619730a331fd5ee1 | SELECT test_slru_page_read(0x1234500000020, true) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | d249bd612d39655574258969 | DO $$ system("/nonesuch"); $$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | d62cf5861378a25986f295cf | select ARRAY[[['a','g'],['b','h'],['asd','i']]]::hstore |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | d8ad203e9ec97e01fc65a5ad | DO LANGUAGE plpgsql $$ BEGIN BEGIN INSERT INTO test1 (a) VALUES (1); COMMIT; INSERT INTO test1 (a) VALUES (1/0); COMMIT; EXCEPTION WHEN division_by_zero THEN RAISE NOTICE 'caught division_by_zero';... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | da0953de0f290c0c5ff878f3 | select 'a=>1 , b=>2, c=>3'::hstore - ARRAY[['b'],['c'],['a']] |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | dae052cb9e855690b975e4eb | DO LANGUAGE plpgsql $$ BEGIN FOR i IN 1..10 LOOP BEGIN INSERT INTO test1 VALUES (i, 'good'); INSERT INTO test1 VALUES (i/0, 'bad'); EXCEPTION WHEN division_by_zero THEN INSERT INTO test1 VALUES (i,... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | db10781f7b07b9146a0de4c6 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COPY copy1 TO stdout'; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | db452239909bdc3706c0f824 | SELECT test_slru_page_readonly(0x1234500000001) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | db9d43a98785ce478b5e9cc7 | DO LANGUAGE plpython3u $$ s = plpy.subtransaction() s.enter() plpy.commit() $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | df48f7567739acc6f1cd7cbd | SHOW TimeZone |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | df5a18074c56b6c48a248b0c | DO $$ raise Exception("error test") $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | df747bfe7f4fb9af0dd07cf4 | DO $$ eval q{chdir '.';}; warn "Caught: $@"; $$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | e0e973001836ffea0a90d95f | SHOW custom."bad-guc" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e13c067370a87d0502f385b3 | DO $$ BEGIN SELECT plpy_raise_spiexception(); EXCEPTION WHEN division_by_zero THEN -- NOOP END $$ LANGUAGE plpgsql |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e2104596ec7a4f00b6a296cd | DO $$ plpy.info('first message', 'second message', message='third message') $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e33ca3a36fe6c75593326760 | DO $$ plpy.info('unsupported argument', blabla='fooboo') $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | e578d1a5ddc7e105a5192fb3 | copy copytest3 from stdin csv header |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | e5cb740a5fb0dd7a06b48b9b | select foreach_test(ARRAY[[1,2],[3,4]]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e5d31a49eaf98a6d99e0b1e8 | DO $$ plpy.notice("This is plpython3u.") $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | e6e93483e876328ed351cdbe | SELECT * FROM test_type_conversion_array_date(ARRAY[[['2016-09-21','2016-09-22',NULL],[NULL,'2016-10-21','2016-10-22']], [[NULL,'2016-11-21','2016-10-21'],['2015-09-21','2015-09-22','2014-09-21']]]... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e9258cef45b69fac055551ba | -- We have to update aggregates the hard way for lack of ALTER support DO LANGUAGE plpgsql $$ DECLARE my_schema pg_catalog.text := pg_catalog.quote_ident(pg_catalog.current_schema()); old_path pg_c... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | e964eccb7d846c0cb6040a30 | -- -- Verify correct calculation of checksums -- -- Postgres' checksum algorithm produces different answers on little-endian -- and big-endian machines. The results of this test also vary depending... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e9ecdaf5dfcbe6ac445e4808 | DO LANGUAGE plpgsql $$ DECLARE l_cur CURSOR FOR SELECT a FROM test1 ORDER BY 1 FOR UPDATE; BEGIN FOR r IN l_cur LOOP UPDATE test1 SET b = b \|\| ' ' \|\| b WHERE a = r.a; COMMIT; END LOOP; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | ec343b0df06a88962e94950a | DO $$ warn do "/dev/null"; $$ LANGUAGE plperl |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | f4349a420bac357b8fe785d4 | DO LANGUAGE plpgsql $$ declare c test1 := row(42, 'hello'); r bool; begin for i in 1..3 loop r := c is not null; raise notice 'r = %', r; commit; end loop; for i in 1..3 loop r := c is null; raise ... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | f5afc9a47e0d13da866d0220 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (12/(%s-2))" % row['x']) plpy.commit() $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | f61b7649d6bd0509c4128f1a | DO $$ import time; from datetime import date plpy.info('other types', detail=date(2016, 2, 26)) $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | f763efeb4f903a755e440bb7 | DO $$ plpy.info('first message', message='second message') $$ LANGUAGE plpython3u |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | f83f7887c4a67039ccecf1e9 | select 'aa=>1, c=>3, b=>2, d=>4'::hstore -> ARRAY[['b','d'],['aa','c']] |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | fa68a1184dbc662c9febf9cb | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); ROLLBACK; END LOOP; END; $$ |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | fadd5c83de9605fea9e56bd6 | SELECT ARRAY[['a','bc'],['def','hijk']]::text[]::varchar[] AS "{{a,bc},{def,hijk}}" |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | fb39079244ed9893a307016e | SELECT * FROM test_type_conversion_array_text(ARRAY[['foo', 'bar'],['foo2', 'bar2']]) |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | fd7ec82595a9669adc6b7b87 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | fe06e27a75fc6c02ecc04ad2 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (12/(" . $row->{x} . ... |
+| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | fe9c493278ec4c922fcda8f5 | -- -- Commit Timestamp -- SHOW track_commit_timestamp |
+| PARTIAL | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | fff040341e4a1456c3de7ef8 | INSERT INTO onek_with_null(unique1, unique2) VALUES (NULL, -1), (NULL, 2_147_483_647), (NULL, NULL), (100, NULL), (500, NULL) |
 
 ## Regressed Baseline Transitions
 
 | Previous | Current | Oracle Node | ID | SQL |
 | --- | --- | --- | --- | --- |
-| DEEP_SUPPORTED | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 28405a5b75ac01fabec5cf3b | SET LOCAL TIME ZONE 'Australia/Sydney' |
-| DEEP_SUPPORTED | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | d0c6c1770b30efe94cdf88ff | SET LOCAL TIME ZONE -8 |
-| DEEP_SUPPORTED | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | ef6e0e1253c4a671d4228c3e | SET LOCAL TIME ZONE 'Europe/Paris' |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 001360a939fa1597c9f6780f | SELECT '<>' IS NOT DOCUMENT |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 328b8f4b93e571f7643e7f0b | SELECT xml '<foo>bar</foo><bar>foo</bar>' IS DOCUMENT |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 3fb88b0d7f7d31696cd92e54 | select count(*) from date_tbl where f1 between symmetric '1997-01-01' and '1998-01-01' |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 48140e8f3ef39ef8823fddbc | select count(*) from date_tbl where f1 not between symmetric '1997-01-01' and '1998-01-01' |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4ca2942a3b11732fd85012a1 | SELECT xml '<abc/>' IS NOT DOCUMENT |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 6946f000a22fb5cfe4fa4333 | SELECT xml '<foo>bar</foo>' IS DOCUMENT |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 8735fc26c8414bc075c96179 | explain (costs off) select count(*) from date_tbl where f1 not between symmetric '1997-01-01' and '1998-01-01' |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 99dbe7c3e14eda2bea199bc3 | explain (costs off) select count(*) from date_tbl where f1 between symmetric '1997-01-01' and '1998-01-01' |
+| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | c7981c0f076b7e1b2bde03af | SELECT xml 'abc' IS NOT DOCUMENT |
 
 ## Structural Feature Witness Links
 

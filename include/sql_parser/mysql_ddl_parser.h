@@ -52,6 +52,7 @@ public:
 private:
     Tokenizer<Dialect::MySQL>& tok_;
     Arena& arena_;
+    ChildAppendIndex appends_;
     SubqueryParseCallback<Dialect::MySQL> callback_;
     bool failed_ = false;
     StringRef table_name_, schema_name_;
@@ -72,7 +73,7 @@ private:
     AstNode* clause(const char* value = "") { return node(NodeType::NODE_MYSQL_DDL_CLAUSE, value); }
     void add(AstNode* parent, AstNode* child) {
         if (!parent || !child) { fail(); return; }
-        parent->add_child(child);
+        appends_.append(arena_, parent, child);  // constant time (lists the input makes long)
     }
     AstNode* token_node(NodeType type) {
         auto token = tok_.next_token();

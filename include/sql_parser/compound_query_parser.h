@@ -12,9 +12,14 @@ template <Dialect D>
 class CompoundQueryParser {
 public:
     CompoundQueryParser(Tokenizer<D>& tokenizer, Arena& arena,
-                        bool require_complete_operands = false)
-        : tok_(tokenizer), arena_(arena), expr_parser_(tokenizer, arena, require_complete_operands),
-          require_complete_operands_(require_complete_operands) {}
+                        bool require_complete_operands = false,
+                        bool allow_mysql_count_distinct = false,
+                        bool allow_mysql_expanded_distinct = false)
+        : tok_(tokenizer), arena_(arena), expr_parser_(tokenizer, arena, require_complete_operands,
+                                                     allow_mysql_count_distinct, allow_mysql_expanded_distinct),
+          require_complete_operands_(D == Dialect::PostgreSQL || require_complete_operands),
+          allow_mysql_count_distinct_(allow_mysql_count_distinct),
+          allow_mysql_expanded_distinct_(allow_mysql_expanded_distinct) {}
 
     void set_subquery_callback(SubqueryParseCallback<D> cb) {
         subquery_cb_ = cb;
@@ -56,11 +61,12 @@ public:
             result->add_child(limit);
         }
         if constexpr (D == Dialect::MySQL) {
+            ChildList result_children(result);
             while (tok_.peek().type == TokenType::TK_FOR || tok_.peek().type == TokenType::TK_LOCK) {
-                SelectParser<D> select(tok_, arena_, false, require_operands);
+                SelectParser<D> select(tok_, arena_, false, require_operands, allow_mysql_count_distinct_, allow_mysql_expanded_distinct_);
                 AstNode* lock = select.parse_locking();
                 if (!lock) return nullptr;
-                result->add_child(lock);
+                result_children.add(lock);
             }
         }
         return result;
@@ -72,6 +78,8 @@ private:
     ExpressionParser<D> expr_parser_;
     SubqueryParseCallback<D> subquery_cb_ = nullptr;
     bool require_complete_operands_;
+    bool allow_mysql_count_distinct_ = false;
+    bool allow_mysql_expanded_distinct_ = false;
 
     static int get_set_op_precedence(TokenType type) {
         switch (type) {
@@ -83,8 +91,12 @@ private:
     }
 
     AstNode* parse_compound_expr(int min_prec, TokenType first = TokenType::TK_EOF) {
+        ParseDepthGuard<D> depth(tok_);
+        if (!depth) return nullptr;
         AstNode* left = parse_operand(first);
         if (!left) return nullptr;
+        ParseChainDepth<D> chain(tok_);
+        size_t run = 0;  // links of the UNION or INTERSECT run topped by `left`
         while (true) {
             Token op = tok_.peek();
             int prec = get_set_op_precedence(op.type);
@@ -97,14 +109,30 @@ private:
             } else if (tok_.peek().type == TokenType::TK_DISTINCT) {
                 tok_.skip(); // DISTINCT is the default for set operations.
             }
+            const StringRef name = ExpressionParser<D>::canonical_keyword(op);
+            // A run of one operator counts at most kMaxLeftDeepRun links. When
+            // a longer one ends, UNION and INTERSECT (each with or without
+            // ALL), which associate, are balanced (balance_run); EXCEPT, which
+            // does not, becomes one node over all its operands (flatten_run).
+            const bool continues = run && left->flags == flags && left->value().equals_ci(name.ptr, name.len);
+            if (!continues) left = end_run(left, run);
+            if ((!continues || run < kMaxLeftDeepRun) && !chain.add()) return nullptr;
             AstNode* right = parse_compound_expr(prec);
             if (!right) return nullptr;
-            AstNode* node = make_node(arena_, NodeType::NODE_SET_OPERATION, ExpressionParser<D>::canonical_keyword(op), flags);
+            AstNode* node = make_node(arena_, NodeType::NODE_SET_OPERATION, name, flags);
             if (!node) return nullptr;
             node->add_child(left);
             node->add_child(right);
             left = node;
+            run = continues ? run + 1 : 1;
         }
+        return end_run(left, run);
+    }
+
+    AstNode* end_run(AstNode* left, size_t& run) {
+        if (run > kMaxLeftDeepRun)
+            left = left->value().equals_ci("EXCEPT", 6) ? flatten_run(left, run) : balance_run(left, run, arena_);
+        run = 0;
         return left;
     }
 
@@ -124,7 +152,7 @@ private:
             return group;
         }
         if (first == TokenType::TK_SELECT) {
-            SelectParser<D> select(tok_, arena_, true, require_complete_operands_);
+            SelectParser<D> select(tok_, arena_, true, require_complete_operands_, allow_mysql_count_distinct_, allow_mysql_expanded_distinct_);
             select.set_subquery_callback(subquery_cb_);
             return select.parse();
         }
@@ -134,7 +162,7 @@ private:
     }
 
     AstNode* parse_values() {
-        ExpressionParser<D> expressions(tok_, arena_, true);
+        ExpressionParser<D> expressions(tok_, arena_, true, allow_mysql_count_distinct_, allow_mysql_expanded_distinct_);
         expressions.set_subquery_callback(subquery_cb_);
         AstNode* values = make_node(arena_, NodeType::NODE_VALUES_CLAUSE);
         if (!values) return nullptr;
@@ -186,13 +214,15 @@ private:
         AstNode* name = make_node(arena_, NodeType::NODE_QUALIFIED_NAME);
         if (!name) return nullptr;
         unsigned parts = 0;
+        ChildList name_children(name);
         do {
             Token part = tok_.next_token();
             ++parts;
             if constexpr (D == Dialect::MySQL) {
                 if (parts > 2 || (parts == 1 ? !mysql_identifier_token(part) : !mysql_identifier_word(part)))
                     return nullptr;
-            } else if (part.type != TokenType::TK_IDENTIFIER) return nullptr;
+            } else if (part.type != TokenType::TK_IDENTIFIER ||
+                       (parts == 1 && !pg_column_name(part))) return nullptr;  // ColId first
             // Keep identifier values and original delimiters independently.
             AstNode* ident = nullptr;
             if constexpr (D == Dialect::MySQL) {
@@ -203,7 +233,7 @@ private:
                     part.source.empty() ? part.text : part.source);
             }
             if (!ident) return nullptr;
-            name->add_child(ident);
+            name_children.add(ident);
             if (tok_.peek().type != TokenType::TK_DOT) break;
             tok_.skip();
         } while (true);
@@ -218,11 +248,12 @@ private:
 
     // Parse trailing ORDER BY for compound result
     AstNode* parse_order_by(bool require_operands) {
-        ExpressionParser<D> expressions(tok_, arena_, require_operands);
+        ExpressionParser<D> expressions(tok_, arena_, require_operands, allow_mysql_count_distinct_, allow_mysql_expanded_distinct_);
         expressions.set_subquery_callback(subquery_cb_);
         AstNode* order_by = make_node(arena_, NodeType::NODE_ORDER_BY_CLAUSE);
         if (!order_by) return nullptr;
 
+        ChildList order_by_children(order_by);
         while (true) {
             AstNode* expr = expressions.parse();
             if (!expr) return nullptr;
@@ -260,7 +291,7 @@ private:
                     item->add_child(nulls);
                 }
             }
-            order_by->add_child(item);
+            order_by_children.add(item);
 
             if (tok_.peek().type == TokenType::TK_COMMA) {
                 tok_.skip();
@@ -273,7 +304,7 @@ private:
 
     // Parse trailing LIMIT for compound result
     AstNode* parse_limit(bool require_operands) {
-        ExpressionParser<D> expressions(tok_, arena_, require_operands);
+        ExpressionParser<D> expressions(tok_, arena_, require_operands, allow_mysql_count_distinct_, allow_mysql_expanded_distinct_);
         expressions.set_subquery_callback(subquery_cb_);
         AstNode* limit = make_node(arena_, NodeType::NODE_LIMIT_CLAUSE);
         if (!limit) return nullptr;

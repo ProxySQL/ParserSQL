@@ -73,7 +73,7 @@ public:
                         futures.push_back(std::async(std::launch::async, std::move(launcher)));
                     }
                 }
-                for (auto& f : futures) f.get();
+                wait_all(futures);
             }
             // Merge all materialized rows
             for (auto& rows : child_rows) {

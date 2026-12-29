@@ -34,13 +34,15 @@ class PgQueryClauses {
         }
     }
     static bool has_order(const AstNode* query) {
-        for (const AstNode* child = query->first_child; child; child = child->next_sibling)
-            if (child->type == NodeType::NODE_ORDER_BY_CLAUSE) return true;
-        if (query->type == NodeType::NODE_COMPOUND_QUERY && query->first_child &&
-            (query->first_child->type == NodeType::NODE_COMPOUND_QUERY ||
-             query->first_child->type == NodeType::NODE_SELECT_STMT))
-            return has_order(query->first_child);
-        return false;
+        while (true) {
+            for (const AstNode* child = query->first_child; child; child = child->next_sibling)
+                if (child->type == NodeType::NODE_ORDER_BY_CLAUSE) return true;
+            if (query->type != NodeType::NODE_COMPOUND_QUERY || !query->first_child ||
+                (query->first_child->type != NodeType::NODE_COMPOUND_QUERY &&
+                 query->first_child->type != NodeType::NODE_SELECT_STMT))
+                return false;
+            query = query->first_child;
+        }
     }
 public:
     PgQueryClauses(Tokenizer<D>& tok, Arena& arena, ExpressionParser<D>& expr)
@@ -55,6 +57,7 @@ public:
             !ExpressionParser<D>::starts_query(lookahead.peek().type) &&
             lookahead.peek().type != TokenType::TK_LPAREN) {
             tok_.skip();
+            ChildList options_children(options);
             while (true) {
                 auto key = tok_.peek();
                 if (!pg_column_name(key) && !pg_type_function_name(key) &&
@@ -84,7 +87,7 @@ public:
                     if (!arg) return expr_.syntax_error();
                     option->add_child(arg);
                 }
-                options->add_child(option);
+                options_children.add(option);
                 if (tok_.peek().type != TokenType::TK_COMMA) break;
                 tok_.skip();
             }
@@ -121,12 +124,13 @@ public:
         auto token = tok_.next_token();
         if (!pg_column_name(token)) return expr_.syntax_error();
         unsigned parts = 0;
+        ChildList name_children(name);
         while (true) {
             if (++parts > 3) return expr_.syntax_error();
             auto* part = make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, token,
                 token.type == TokenType::TK_IDENTIFIER && token.source.ptr != token.text.ptr ? FLAG_IDENT_DELIMITED : 0);
             if (!part) return expr_.syntax_error();
-            name->add_child(part);
+            name_children.add(part);
             if (tok_.peek().type != TokenType::TK_DOT) break;
             tok_.skip(); token = tok_.next_token();
             if (!pg_column_label(token)) return expr_.syntax_error();
@@ -144,6 +148,7 @@ public:
         return true;
     }
     bool locking(AstNode* query) {
+        ChildList query_children(query);
         while (word("FOR")) {
             tok_.skip();
             StringRef strength;
@@ -161,6 +166,7 @@ public:
             if (!lock) { expr_.syntax_error(); return false; }
             if (word("OF")) {
                 tok_.skip();
+                ChildList lock_children(lock);
                 while (true) {
                     auto token = tok_.next_token();
                     if (!pg_column_name(token)) { expr_.syntax_error(); return false; }
@@ -170,6 +176,7 @@ public:
                     if (!rel || !part) { expr_.syntax_error(); return false; }
                     rel->add_child(part);
                     unsigned parts = 1;
+                    ChildList rel_children(rel);
                     while (tok_.peek().type == TokenType::TK_DOT) {
                         if (++parts > 3) { expr_.syntax_error(); return false; }
                         tok_.skip(); token = tok_.next_token();
@@ -177,9 +184,9 @@ public:
                         part = make_node_from_token(arena_, NodeType::NODE_IDENTIFIER, token,
                 token.type == TokenType::TK_IDENTIFIER && token.source.ptr != token.text.ptr ? FLAG_IDENT_DELIMITED : 0);
                         if (!part) { expr_.syntax_error(); return false; }
-                        rel->add_child(part);
+                        rel_children.add(part);
                     }
-                    lock->add_child(rel);
+                    lock_children.add(rel);
                     if (tok_.peek().type != TokenType::TK_COMMA) break;
                     tok_.skip();
                 }
@@ -189,12 +196,14 @@ public:
                 tok_.skip(); if (!word("LOCKED")) { expr_.syntax_error(); return false; }
                 tok_.skip(); lock->flags = 2;
             }
-            query->add_child(lock);
+            query_children.add(lock);
         }
         return true;
     }
 
     AstNode* grouping(bool nested = true) {
+        ParseDepthGuard<D> depth(tok_);  // GROUPING SETS nest
+        if (!depth) return nullptr;
         Token token = tok_.peek();
         auto lookahead = tok_;
         lookahead.skip();
@@ -219,10 +228,11 @@ public:
             sets ? StringRef{"GROUPING SETS", 13} : token.text);
         if (!node) return expr_.syntax_error();
         if (tok_.peek().type == TokenType::TK_RPAREN) return expr_.syntax_error();
+        ChildList node_children(node);
         while (true) {
             auto* item = grouping(sets);
             if (!item) return expr_.syntax_error();
-            node->add_child(item);
+            node_children.add(item);
             if (tok_.peek().type != TokenType::TK_COMMA) break;
             tok_.skip();
         }

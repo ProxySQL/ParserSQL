@@ -21,6 +21,7 @@
 #define SQL_ENGINE_EXPRESSION_EVAL_H
 
 #include "sql_engine/value.h"
+#include <cstdint>
 #include "sql_engine/types.h"
 #include "sql_engine/null_semantics.h"
 #include "sql_engine/coercion.h"
@@ -36,6 +37,7 @@
 #include <cstring>
 #include <cmath>
 #include <vector>
+#include <stdexcept>
 
 namespace sql_engine {
 
@@ -100,119 +102,50 @@ Value evaluate_expression(const AstNode* expr,
                           const std::function<Value(StringRef)>& resolve,
                           FunctionRegistry<D>& functions,
                           Arena& arena,
-                          SubqueryExecutor<D>* subquery_exec = nullptr) {
-    if (!expr) return value_null();
+                          SubqueryExecutor<D>* subquery_exec = nullptr);
 
-    switch (expr->type) {
+// An integer result out of range: the error each server raises.
+template <Dialect D>
+[[noreturn]] Value out_of_range() {
+    if constexpr (D == Dialect::PostgreSQL) throw std::runtime_error("bigint out of range");
+    else throw std::runtime_error("BIGINT value is out of range");
+}
 
-    // ---- Leaf nodes ----
+namespace detail {
 
-    case NodeType::NODE_LITERAL_INT: {
-        // Check for TRUE/FALSE keywords (parser stores them as NODE_LITERAL_INT)
-        StringRef val = expr->value();
-        if (detail::ref_equals_ci(val, "TRUE", 4))
-            return value_bool(true);
-        if (detail::ref_equals_ci(val, "FALSE", 5))
-            return value_bool(false);
-        return value_int(detail::parse_int_from_ref(val));
-    }
+// The spines of the left-deep chains being evaluated on this thread, nested
+// evaluations above their callers'. A frame removes its nodes when it ends,
+// also when an error unwinds it.
+inline std::vector<const AstNode*>& spine_stack() {
+    thread_local std::vector<const AstNode*> stack;
+    return stack;
+}
+class SpineFrame {
+public:
+    SpineFrame() : base_(spine_stack().size()) {}
+    ~SpineFrame() { spine_stack().resize(base_); }
+    SpineFrame(const SpineFrame&) = delete;
+    SpineFrame& operator=(const SpineFrame&) = delete;
+    void push(const AstNode* node) { spine_stack().push_back(node); }
+    const AstNode* at(size_t i) const { return spine_stack()[base_ + i]; }
+private:
+    size_t base_;
+};
 
-    case NodeType::NODE_LITERAL_FLOAT: {
-        return value_double(detail::parse_double_from_ref(expr->value()));
-    }
-
-    case NodeType::NODE_LITERAL_STRING: {
-        return value_string(expr->value());
-    }
-
-    case NodeType::NODE_LITERAL_NULL: {
-        return value_null();
-    }
-
-    case NodeType::NODE_COLUMN_REF: {
-        return resolve(expr->value());
-    }
-
-    case NodeType::NODE_IDENTIFIER: {
-        return resolve(expr->value());
-    }
-
-    case NodeType::NODE_ASTERISK: {
-        return value_string(StringRef{"*", 1});
-    }
-
-    case NodeType::NODE_PLACEHOLDER: {
-        return value_null();  // unresolved placeholder
-    }
-
-    // ---- Qualified name: combine table.column, call resolve ----
-
-    case NodeType::NODE_QUALIFIED_NAME: {
-        const AstNode* tbl = detail::nth_child(expr, 0);
-        const AstNode* col = detail::nth_child(expr, 1);
-        if (!tbl || !col) return value_null();
-        // Build "table.column" string in arena
-        StringRef t = tbl->value();
-        StringRef c = col->value();
-        uint32_t total = t.len + 1 + c.len;
-        char* buf = static_cast<char*>(arena.allocate(total));
-        if (!buf) return value_null();
-        std::memcpy(buf, t.ptr, t.len);
-        buf[t.len] = '.';
-        std::memcpy(buf + t.len + 1, c.ptr, c.len);
-        return resolve(StringRef{buf, total});
-    }
-
-    // ---- Wrapper: unwrap and evaluate first child ----
-
-    case NodeType::NODE_EXPRESSION: {
-        return evaluate_expression<D>(expr->first_child, resolve, functions, arena, subquery_exec);
-    }
-
-    // ---- Unary operators ----
-
-    case NodeType::NODE_UNARY_OP: {
+// A binary operator whose left operand is already evaluated (`left_val`).
+template <Dialect D>
+Value apply_binary_op(const AstNode* expr, Value left_val,
+                      const std::function<Value(StringRef)>& resolve,
+                      FunctionRegistry<D>& functions,
+                      Arena& arena,
+                      SubqueryExecutor<D>* subquery_exec) {
         StringRef op = expr->value();
-        const AstNode* operand_node = expr->first_child;
-        if (!operand_node) return value_null();
-        Value operand = evaluate_expression<D>(operand_node, resolve, functions, arena, subquery_exec);
-        if (op.len == 1 && op.ptr[0] == '-') {
-            // Unary minus
-            if (operand.is_null()) return value_null();
-            if (operand.tag == Value::TAG_INT64)
-                return value_int(-operand.int_val);
-            if (operand.tag == Value::TAG_DOUBLE)
-                return value_double(-operand.double_val);
-            if (operand.tag == Value::TAG_UINT64)
-                return value_int(-static_cast<int64_t>(operand.uint_val));
-            return value_null();
-        }
-        if (detail::ref_equals_ci(op, "NOT", 3)) {
-            // Three-valued NOT: NULL->NULL, TRUE->FALSE, FALSE->TRUE
-            if (operand.is_null()) return value_null();
-            if (operand.tag == Value::TAG_BOOL)
-                return null_semantics::eval_not(operand);
-            // For numeric: 0 is false, non-zero is true
-            if (operand.tag == Value::TAG_INT64)
-                return value_bool(operand.int_val == 0);
-            if (operand.tag == Value::TAG_DOUBLE)
-                return value_bool(operand.double_val == 0.0);
-            return value_bool(false);  // non-null non-numeric = truthy, NOT = false
-        }
-        return value_null();
-    }
-
-    // ---- Binary operators ----
-
-    case NodeType::NODE_BINARY_OP: {
-        StringRef op = expr->value();
-        const AstNode* left_node = detail::nth_child(expr, 0);
         const AstNode* right_node = detail::nth_child(expr, 1);
-        if (!left_node || !right_node) return value_null();
+        if (!right_node) return value_null();
 
-        // --- Short-circuit: AND ---
-        if (detail::ref_equals_ci(op, "AND", 3)) {
-            Value left_val = evaluate_expression<D>(left_node, resolve, functions, arena, subquery_exec);
+        // --- Short-circuit: AND (MySQL also spells it &&) ---
+        if (detail::ref_equals_ci(op, "AND", 3) ||
+            (D == Dialect::MySQL && op.len == 2 && op.ptr[0] == '&' && op.ptr[1] == '&')) {
             // If left is FALSE -> FALSE immediately
             if (!left_val.is_null() && left_val.tag == Value::TAG_BOOL && !left_val.bool_val)
                 return value_bool(false);
@@ -222,7 +155,6 @@ Value evaluate_expression(const AstNode* expr,
 
         // --- Short-circuit: OR ---
         if (detail::ref_equals_ci(op, "OR", 2)) {
-            Value left_val = evaluate_expression<D>(left_node, resolve, functions, arena, subquery_exec);
             // If left is TRUE -> TRUE immediately
             if (!left_val.is_null() && left_val.tag == Value::TAG_BOOL && left_val.bool_val)
                 return value_bool(true);
@@ -232,7 +164,6 @@ Value evaluate_expression(const AstNode* expr,
 
         // --- IS / IS NOT (never return NULL) ---
         if (detail::ref_equals_ci(op, "IS", 2)) {
-            Value left_val = evaluate_expression<D>(left_node, resolve, functions, arena, subquery_exec);
             Value right_val = evaluate_expression<D>(right_node, resolve, functions, arena, subquery_exec);
             // IS TRUE: left is truthy and not null
             if (!right_val.is_null() && right_val.tag == Value::TAG_BOOL && right_val.bool_val) {
@@ -254,7 +185,6 @@ Value evaluate_expression(const AstNode* expr,
             return value_null();
         }
         if (detail::ref_equals_ci(op, "IS NOT", 6)) {
-            Value left_val = evaluate_expression<D>(left_node, resolve, functions, arena, subquery_exec);
             Value right_val = evaluate_expression<D>(right_node, resolve, functions, arena, subquery_exec);
             // IS NOT TRUE = NOT (IS TRUE)
             if (!right_val.is_null() && right_val.tag == Value::TAG_BOOL && right_val.bool_val) {
@@ -277,7 +207,6 @@ Value evaluate_expression(const AstNode* expr,
 
         // --- LIKE ---
         if (detail::ref_equals_ci(op, "LIKE", 4)) {
-            Value left_val = evaluate_expression<D>(left_node, resolve, functions, arena, subquery_exec);
             Value right_val = evaluate_expression<D>(right_node, resolve, functions, arena, subquery_exec);
             if (left_val.is_null() || right_val.is_null()) return value_null();
             // Coerce both to strings if not already
@@ -293,8 +222,7 @@ Value evaluate_expression(const AstNode* expr,
         if (op.len == 2 && op.ptr[0] == '|' && op.ptr[1] == '|') {
             if constexpr (D == Dialect::PostgreSQL) {
                 // String concatenation
-                Value left_val = evaluate_expression<D>(left_node, resolve, functions, arena, subquery_exec);
-                Value right_val = evaluate_expression<D>(right_node, resolve, functions, arena, subquery_exec);
+                    Value right_val = evaluate_expression<D>(right_node, resolve, functions, arena, subquery_exec);
                 if (left_val.is_null() || right_val.is_null()) return value_null();
                 // Coerce to string
                 if (left_val.tag != Value::TAG_STRING)
@@ -311,8 +239,7 @@ Value evaluate_expression(const AstNode* expr,
                 return value_string(StringRef{buf, total});
             } else {
                 // MySQL: || is OR
-                Value left_val = evaluate_expression<D>(left_node, resolve, functions, arena, subquery_exec);
-                if (!left_val.is_null() && left_val.tag == Value::TAG_BOOL && left_val.bool_val)
+                    if (!left_val.is_null() && left_val.tag == Value::TAG_BOOL && left_val.bool_val)
                     return value_bool(true);
                 Value right_val = evaluate_expression<D>(right_node, resolve, functions, arena, subquery_exec);
                 return null_semantics::eval_or(left_val, right_val);
@@ -320,11 +247,19 @@ Value evaluate_expression(const AstNode* expr,
         }
 
         // --- Standard binary: evaluate both sides, null-propagate, coerce, apply ---
-        Value left_val = evaluate_expression<D>(left_node, resolve, functions, arena, subquery_exec);
         Value right_val = evaluate_expression<D>(right_node, resolve, functions, arena, subquery_exec);
 
+        // MySQL <=> is equality that treats NULL as a value: two NULLs are
+        // equal, a NULL and a value are not.
+        const bool null_safe_equal = D == Dialect::MySQL && op.len == 3 &&
+            op.ptr[0] == '<' && op.ptr[1] == '=' && op.ptr[2] == '>';
+
         // NULL propagation
-        if (left_val.is_null() || right_val.is_null()) return value_null();
+        if (left_val.is_null() || right_val.is_null()) {
+            if (null_safe_equal) return value_bool(left_val.is_null() && right_val.is_null());
+            return value_null();
+        }
+        if (null_safe_equal) op = StringRef{"=", 1};
 
         // Map to SqlType::Kind for coercion
         SqlType::Kind left_kind = tag_to_kind(left_val.tag);
@@ -339,23 +274,30 @@ Value evaluate_expression(const AstNode* expr,
         if (lv.is_null() || rv.is_null()) return value_null();
 
         // --- Arithmetic operators ---
+        // An integer result out of range is an error, as in PostgreSQL and
+        // MySQL (out_of_range), never a wrapped value.
         if (op.len == 1) {
+            int64_t result = 0;
             switch (op.ptr[0]) {
                 case '+':
-                    if (lv.tag == Value::TAG_INT64) return value_int(lv.int_val + rv.int_val);
+                    if (lv.tag == Value::TAG_INT64)
+                        return __builtin_add_overflow(lv.int_val, rv.int_val, &result) ? out_of_range<D>() : value_int(result);
                     if (lv.tag == Value::TAG_DOUBLE) return value_double(lv.double_val + rv.double_val);
                     return value_null();
                 case '-':
-                    if (lv.tag == Value::TAG_INT64) return value_int(lv.int_val - rv.int_val);
+                    if (lv.tag == Value::TAG_INT64)
+                        return __builtin_sub_overflow(lv.int_val, rv.int_val, &result) ? out_of_range<D>() : value_int(result);
                     if (lv.tag == Value::TAG_DOUBLE) return value_double(lv.double_val - rv.double_val);
                     return value_null();
                 case '*':
-                    if (lv.tag == Value::TAG_INT64) return value_int(lv.int_val * rv.int_val);
+                    if (lv.tag == Value::TAG_INT64)
+                        return __builtin_mul_overflow(lv.int_val, rv.int_val, &result) ? out_of_range<D>() : value_int(result);
                     if (lv.tag == Value::TAG_DOUBLE) return value_double(lv.double_val * rv.double_val);
                     return value_null();
                 case '/':
                     if (lv.tag == Value::TAG_INT64) {
                         if (rv.int_val == 0) return value_null();
+                        if (rv.int_val == -1 && lv.int_val == INT64_MIN) return out_of_range<D>();
                         return value_int(lv.int_val / rv.int_val);
                     }
                     if (lv.tag == Value::TAG_DOUBLE) {
@@ -366,6 +308,7 @@ Value evaluate_expression(const AstNode* expr,
                 case '%':
                     if (lv.tag == Value::TAG_INT64) {
                         if (rv.int_val == 0) return value_null();
+                        if (rv.int_val == -1) return value_int(0);  // INT64_MIN % -1 traps in C++
                         return value_int(lv.int_val % rv.int_val);
                     }
                     if (lv.tag == Value::TAG_DOUBLE) {
@@ -446,6 +389,154 @@ Value evaluate_expression(const AstNode* expr,
         }
 
         return value_null();  // unknown operator
+    }
+
+} // namespace detail
+
+template <Dialect D>
+Value evaluate_expression(const AstNode* expr,
+                          const std::function<Value(StringRef)>& resolve,
+                          FunctionRegistry<D>& functions,
+                          Arena& arena,
+                          SubqueryExecutor<D>* subquery_exec) {
+    if (!expr) return value_null();
+
+    switch (expr->type) {
+
+    // ---- Leaf nodes ----
+
+    case NodeType::NODE_LITERAL_INT: {
+        // Check for TRUE/FALSE keywords (parser stores them as NODE_LITERAL_INT)
+        StringRef val = expr->value();
+        if (detail::ref_equals_ci(val, "TRUE", 4))
+            return value_bool(true);
+        if (detail::ref_equals_ci(val, "FALSE", 5))
+            return value_bool(false);
+        return value_int(detail::parse_int_from_ref(val));
+    }
+
+    case NodeType::NODE_LITERAL_FLOAT: {
+        return value_double(detail::parse_double_from_ref(expr->value()));
+    }
+
+    case NodeType::NODE_LITERAL_STRING: {
+        return value_string(expr->value());
+    }
+
+    case NodeType::NODE_LITERAL_NULL: {
+        return value_null();
+    }
+
+    case NodeType::NODE_COLUMN_REF: {
+        return resolve(expr->value());
+    }
+
+    case NodeType::NODE_IDENTIFIER: {
+        return resolve(expr->value());
+    }
+
+    case NodeType::NODE_ASTERISK: {
+        return value_string(StringRef{"*", 1});
+    }
+
+    case NodeType::NODE_PLACEHOLDER: {
+        return value_null();  // unresolved placeholder
+    }
+
+    // ---- Qualified name: combine table.column, call resolve ----
+
+    case NodeType::NODE_QUALIFIED_NAME: {
+        const AstNode* tbl = detail::nth_child(expr, 0);
+        const AstNode* col = detail::nth_child(expr, 1);
+        if (!tbl || !col) return value_null();
+        // Build "table.column" string in arena
+        StringRef t = tbl->value();
+        StringRef c = col->value();
+        uint32_t total = t.len + 1 + c.len;
+        char* buf = static_cast<char*>(arena.allocate(total));
+        if (!buf) return value_null();
+        std::memcpy(buf, t.ptr, t.len);
+        buf[t.len] = '.';
+        std::memcpy(buf + t.len + 1, c.ptr, c.len);
+        return resolve(StringRef{buf, total});
+    }
+
+    // ---- Wrapper: unwrap and evaluate first child ----
+
+    case NodeType::NODE_EXPRESSION: {
+        return evaluate_expression<D>(expr->first_child, resolve, functions, arena, subquery_exec);
+    }
+
+    // ---- Unary operators ----
+
+    case NodeType::NODE_UNARY_OP: {
+        StringRef op = expr->value();
+        const AstNode* operand_node = expr->first_child;
+        if (!operand_node) return value_null();
+        Value operand = evaluate_expression<D>(operand_node, resolve, functions, arena, subquery_exec);
+        if (op.len == 1 && op.ptr[0] == '-') {
+            // Unary minus
+            if (operand.is_null()) return value_null();
+            if (operand.tag == Value::TAG_INT64)  // -INT64_MIN is out of range
+                return operand.int_val == INT64_MIN ? out_of_range<D>() : value_int(-operand.int_val);
+            if (operand.tag == Value::TAG_DOUBLE)
+                return value_double(-operand.double_val);
+            if (operand.tag == Value::TAG_UINT64) {  // -9223372036854775808 is in range
+                if (operand.uint_val > static_cast<uint64_t>(INT64_MAX) + 1) return out_of_range<D>();
+                return value_int(static_cast<int64_t>(0 - operand.uint_val));
+            }
+            return value_null();
+        }
+        if (detail::ref_equals_ci(op, "NOT", 3)) {
+            // Three-valued NOT: NULL->NULL, TRUE->FALSE, FALSE->TRUE
+            if (operand.is_null()) return value_null();
+            if (operand.tag == Value::TAG_BOOL)
+                return null_semantics::eval_not(operand);
+            // For numeric: 0 is false, non-zero is true
+            if (operand.tag == Value::TAG_INT64)
+                return value_bool(operand.int_val == 0);
+            if (operand.tag == Value::TAG_DOUBLE)
+                return value_bool(operand.double_val == 0.0);
+            return value_bool(false);  // non-null non-numeric = truthy, NOT = false
+        }
+        return value_null();
+    }
+
+    // ---- Binary operators ----
+
+    case NodeType::NODE_BINARY_OP: {
+        // A left-deep chain (`a + b - c ...`, as many terms as the parser
+        // allows) is evaluated along its left spine without recursing: the
+        // innermost operand first, then each operator left to right, exactly
+        // as written. Only right operands recurse, as deep as their nesting.
+        size_t links = 0;
+        const AstNode* leaf = expr;
+        while (leaf->type == NodeType::NODE_BINARY_OP) {
+            if (!detail::nth_child(leaf, 0) || !detail::nth_child(leaf, 1)) break;
+            leaf = leaf->first_child;
+            ++links;
+        }
+        if (links == 0) return value_null();  // an operand is missing
+        if (links <= 32) {
+            const AstNode* spine[32];
+            const AstNode* node = expr;
+            for (size_t i = links; i-- > 0; node = node->first_child) spine[i] = node;
+            Value value = evaluate_expression<D>(leaf, resolve, functions, arena, subquery_exec);
+            for (size_t i = 0; i < links; ++i)
+                value = detail::apply_binary_op<D>(spine[i], value, resolve, functions, arena, subquery_exec);
+            return value;
+        }
+        // A longer spine goes on a per-thread stack reused across rows and
+        // nested evaluations, never the query arena: an evaluation must not
+        // depend on how full the arena is. Growing it may throw bad_alloc,
+        // an error, never a NULL value.
+        detail::SpineFrame frame;
+        const AstNode* node = expr;
+        for (size_t i = 0; i < links; ++i, node = node->first_child) frame.push(node);  // top first
+        Value value = evaluate_expression<D>(leaf, resolve, functions, arena, subquery_exec);
+        for (size_t i = links; i-- > 0;)
+            value = detail::apply_binary_op<D>(frame.at(i), value, resolve, functions, arena, subquery_exec);
+        return value;
     }
 
     // ---- IS NULL / IS NOT NULL (never return NULL) ----

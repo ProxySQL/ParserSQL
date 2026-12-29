@@ -150,12 +150,13 @@ private:
         if (!qualified) return error();
         qualified->add_child(name);
         unsigned parts = 1;
+        ChildList qualified_children(qualified);
         while (take(TokenType::TK_DOT)) {
             Token component = tok_.next_token();
             if (++parts > maximum || !mysql_identifier_word(component)) return error();
             auto* child = identifier(component);
             if (!child) return error();
-            qualified->add_child(child);
+            qualified_children.add(child);
         }
         return qualified;
     }
@@ -186,10 +187,11 @@ private:
         auto* list = make_node(arena_, NodeType::NODE_INSERT_COLUMNS);
         if (!list) return error();
         if (take(TokenType::TK_RPAREN)) return list; // native empty target list
+        ChildList list_children(list);
         do {
             auto* column = parse_name(3);
             if (!column) return error();
-            list->add_child(column);
+            list_children.add(column);
         } while (take(TokenType::TK_COMMA));
         return take(TokenType::TK_RPAREN) ? list : error();
     }
@@ -197,19 +199,21 @@ private:
     AstNode* parse_values_clause() {
         auto* values = make_node(arena_, NodeType::NODE_VALUES_CLAUSE);
         if (!values) return error();
+        ChildList values_children(values);
         do {
             if (!take(TokenType::TK_LPAREN)) return error();
             auto* row = make_node(arena_, NodeType::NODE_VALUES_ROW);
             if (!row) return error();
             if (!take(TokenType::TK_RPAREN)) {
+                ChildList row_children(row);
                 do {
                     auto* value = expr_parser_.parse_complete();
                     if (!value || !mysql_value_expression(value, true)) return error();
-                    row->add_child(value);
+                    row_children.add(value);
                 } while (take(TokenType::TK_COMMA));
                 if (!take(TokenType::TK_RPAREN)) return error();
             }
-            values->add_child(row);
+            values_children.add(row);
         } while (take(TokenType::TK_COMMA));
         return values;
     }
@@ -217,6 +221,7 @@ private:
     AstNode* parse_assignments(NodeType type) {
         auto* list = make_node(arena_, type);
         if (!list) return error();
+        ChildList list_children(list);
         do {
             auto* item = make_node(arena_, NodeType::NODE_UPDATE_SET_ITEM);
             auto* column = parse_name(3);
@@ -225,7 +230,7 @@ private:
             auto* value = expr_parser_.parse_complete();
             if (!value || !mysql_value_expression(value, true)) return error();
             item->add_child(column); item->add_child(value);
-            list->add_child(item);
+            list_children.add(item);
         } while (take(TokenType::TK_COMMA));
         return list;
     }
@@ -255,10 +260,11 @@ private:
         if (!alias || !name || function_token_alias(first)) return error();
         alias->add_child(name);
         if (take(TokenType::TK_LPAREN)) {
+            ChildList alias_children(alias);
             do {
                 auto* column = parse_name(1);
                 if (!column) return error();
-                alias->add_child(column);
+                alias_children.add(column);
             } while (take(TokenType::TK_COMMA));
             if (!take(TokenType::TK_RPAREN)) return error();
         }

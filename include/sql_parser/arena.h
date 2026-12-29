@@ -3,11 +3,18 @@
 
 #include "sql_parser/common.h"
 #include <cstddef>
+#include <stdexcept>
 #include <cstdint>
 #include <cstring>
 #include <new>
 
 namespace sql_parser {
+
+// Thrown by an Arena set to throw_on_exhaustion() when it refuses.
+class ArenaExhausted : public std::runtime_error {
+public:
+    ArenaExhausted() : std::runtime_error("memory limit exceeded (arena)") {}
+};
 
 class Arena {
 public:
@@ -38,6 +45,20 @@ public:
     void reset();
 
     size_t bytes_used() const;
+    size_t bytes_allocated() const { return total_allocated_; }
+
+    // True once an allocation was refused, until reset().
+    bool exhausted() const { return exhausted_; }
+
+    // From now until reset(), a refused allocation throws ArenaExhausted
+    // instead of returning null. The engine plans and executes in arenas the
+    // parser filled: there a refusal is an error, never a null pointer
+    // dereferenced or a value silently turned NULL.
+    void throw_on_exhaustion() { throw_ = true; }
+
+    // A counter set to zero whenever an allocation is refused: the parse's
+    // token budget, so that scanning stops without a check of its own.
+    void zero_on_exhaustion(size_t* counter) { exhaustion_counter_ = counter; }
 
 private:
     struct Block {
@@ -54,6 +75,12 @@ private:
     size_t block_size_;
     size_t max_size_;
     size_t total_allocated_;
+    size_t retired_used_ = 0;  // bytes used in the blocks before current_
+    bool exhausted_ = false;
+    bool throw_ = false;
+    size_t* exhaustion_counter_ = nullptr;
+
+    void refuse();
 };
 
 } // namespace sql_parser
