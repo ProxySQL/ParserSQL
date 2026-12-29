@@ -1,7 +1,7 @@
 # PostgreSQL 18 Compatibility
 
-Generated: 2026-12-28T15:37:42Z
-ParserSQL commit: `f82fc53e88b4e0b913f42f69680bd50306bb5f3d`
+Generated: 2026-12-28T23:13:01Z
+ParserSQL commit: `c3365e4ee33a7836597ad6709200a8b43f0aca39`
 libpg_query previous: `17-latest` `815abf77660ca3c38511e3f5af7777b31764c1d5` (PostgreSQL 17.7)
 libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (PostgreSQL 18.4)
 
@@ -9,10 +9,10 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 
 | Result | Count |
 | --- | --- |
-| DEEP_SUPPORTED | 50033 |
+| DEEP_SUPPORTED | 50370 |
 | CLASSIFIED_ONLY | 0 |
-| PARTIAL | 77 |
-| ERROR | 1040 |
+| PARTIAL | 53 |
+| ERROR | 727 |
 | TRAILING_INPUT | 168 |
 | TYPE_MISMATCH | 97 |
 
@@ -22,11 +22,8 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | --- | --- | --- | --- |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_COLLATION_STMT | a0486d2963f9fda2a1d3e2db | -- ALTER ALTER COLLATION "en_US" REFRESH VERSION |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_COLLATION_STMT | fc2018854a04a7f01c3fec5c | -- ALTER ALTER COLLATION "en-x-icu" REFRESH VERSION |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_DATABASE_SET_STMT | 2498cb3c54029713aa07d76c | ALTER DATABASE sepgsql_test_regression SET search_path TO regtest_schema, public |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_DATABASE_SET_STMT | 98d81acd5c6e6a7e6c88b695 | ALTER DATABASE regression_utf8 RESET TABLESPACE |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_DATABASE_STMT | 1d27ad63befc7c845ee3e4a7 | ALTER DATABASE regression_utf8 CONNECTION_LIMIT 123 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_DATABASE_STMT | 54824d82e593941b69fb84f2 | ALTER DATABASE sepgsql_test_regression CONNECTION LIMIT 999 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_DATABASE_STMT | 5df7fdac733d8a72e7868b60 | ALTER DATABASE regression_utf8 SET TABLESPACE regress_tblspace |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_DEFAULT_PRIVILEGES_STMT | 026cea1d97759f79a357d51c | -- yes ALTER DEFAULT PRIVILEGES REVOKE ALL ON SCHEMAS FROM regress_priv_user2 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_DEFAULT_PRIVILEGES_STMT | 045890d04cccec2cd712524b | alter default privileges for role regress_evt_user revoke delete on tables from regress_evt_user |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_DEFAULT_PRIVILEGES_STMT | 090b1ce389b2c10a2b506f15 | ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON LARGE OBJECTS TO public |
@@ -157,188 +154,13 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | 230786150c247432dcca9d59 | -- failed (no role membership) ALTER LANGUAGE alt_lang3 OWNER TO regress_alter_generic_user3 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | 2ab4ce8ef03aeb4da3e627cb | -- OK ALTER TEXT SEARCH DICTIONARY alt_ts_dict3 OWNER TO regress_alter_generic_user2 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | 2d66fd5974d4db698550c9bd | -- OK ALTER LANGUAGE alt_lang2 OWNER TO regress_alter_generic_user2 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | 376e3cc7f09178008bb201f4 | -- fail - new owner must be superuser ALTER PUBLICATION testpub4 owner to regress_publication_user2 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | 46cead7e1d7d6a4fd2223db2 | ALTER PUBLICATION testpub_default OWNER TO regress_publication_user2 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | 475702bab91eec3b0f674048 | -- failed (no role membership) ALTER TEXT SEARCH DICTIONARY alt_ts_dict2 OWNER TO regress_alter_generic_user3 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | 7391864a658a90f4b429c0a8 | ALTER PUBLICATION testpub4 OWNER TO regress_publication_user3 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | 82f2d0aff03eadd2985e9f86 | -- OK ALTER LANGUAGE alt_lang2 OWNER TO regress_alter_generic_user3 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | a7b1564e95fff784a9c92816 | -- alter owner to non-superuser should fail alter event trigger regress_event_trigger owner to regress_evt_user |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | b62968d72ce23ed1a99af009 | -- fail ALTER PUBLICATION testpub4 owner to regress_publication_user |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | cc1ec095333dc0e314357740 | ALTER TABLESPACE regress_tblspace OWNER TO regress_tablespace_user1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | d49d3de35fcb0c0250b0c1f9 | -- we cannot give the subscription away to some random user ALTER SUBSCRIPTION regress_testsub OWNER TO regress_subscription_user |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | e4fda3ff57b1adaf4f4b1aaa | -- ok, we're a superuser ALTER SUBSCRIPTION regress_testsub OWNER TO regress_subscription_user2 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | e5403659a6603a00fa31d15e | -- OK ALTER TEXT SEARCH CONFIGURATION alt_ts_conf2 OWNER TO regress_alter_generic_user2 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | f4dd8052b59add969a5a7eb0 | -- failed (not owner) ALTER LANGUAGE alt_lang3 OWNER TO regress_alter_generic_user2 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | f945f931b9f44de868c616d6 | -- OK ALTER TEXT SEARCH CONFIGURATION alt_ts_conf3 OWNER TO regress_alter_generic_user2 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 02943481957998163dc52eda | -- error: duplicates not allowed in column list ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 06a2ecc2f0bf2982fce48151 | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk WHERE (b > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 0790346d643b7715ec42cafc | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk (a, b, c) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 0b508171240b3c26fc26552a | -- error: column "x" does not exist ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, x) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 0dce40464b6c9d6297214d3c | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE ((a, a + 1) < (2, 3)) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 13d331613b661655458e7e12 | -- fail - aggregate functions not allowed in WHERE clause ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl3 WHERE (e < AVG(e)) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 1b66134e1292b70c9a6acc0a | -- Tests for partitioned table -- set PUBLISH_VIA_PARTITION_ROOT to false and test row filter for partitioned -- table ALTER PUBLICATION testpub6 SET (PUBLISH_VIA_PARTITION_ROOT=0) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 2714a132fa387a16c2935b6e | -- error: virtual generated column "e" can't be in list ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, e) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 271653d0a737dc5711092b91 | -- ok - can use column list for partitioned table ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk (b) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 288dda2d545f41c7aa9b4a17 | -- fail - can't drop from all tables publication ALTER PUBLICATION testpub_foralltables DROP TABLE testpub_tbl2 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 292d2b5f4ab4c44ba09acf12 | ALTER PUBLICATION testpub_fortable DROP TABLE testpub_tbl5 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 2c8c0e69ee04b57ae67c71ed | -- Table publication that includes both the parent table and the child table ALTER PUBLICATION pub ADD TABLE sch1.tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 2fdfafb1cdabedaf2fe1ee80 | ALTER PUBLICATION testpub_default SET TABLE testpub_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 31e8f3b00a6eee8e03a057d7 | ALTER PUBLICATION testpub_default ADD TABLE pub_test.testpub_addpk |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 34a6142782641819ef2dd2d6 | -- set PUBLISH_VIA_PARTITION_ROOT to true and test row filter for partitioned -- table ALTER PUBLICATION testpub6 SET (PUBLISH_VIA_PARTITION_ROOT=1) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 42c336fc259566581271ca57 | -- fail - can't set schema to 'FOR ALL TABLES' publication ALTER PUBLICATION testpub_foralltables SET TABLES IN SCHEMA pub_test |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 42e6e0b1ad003dd2359e4d2e | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (CASE a WHEN 5 THEN true ELSE false END) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 48c9e2c441e53e1f6ba8e4f6 | -- fail - WHERE not allowed in DROP ALTER PUBLICATION testpub5 DROP TABLE testpub_rf_tbl1 WHERE (e < 27) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 4b0ae51a610f46e9ac976224 | -- failure - cannot ADD column list and schema together ALTER PUBLICATION testpub_tbl9 ADD TABLES IN SCHEMA public, TABLE public.testpub_tbl7(a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 4b5551bd3755bf072535b461 | ALTER PUBLICATION testpub_forparted1 SET (publish='insert') |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 4e2ad345404fe6a6355ac17d | ALTER PUBLICATION testpub1_forschema SET TABLES IN SCHEMA pub_test1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 4e45eb06d82416d2bd6ab46a | -- ok - built-in operators are allowed ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (a IS NULL) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 4f26e53d47faaf6603393fbf | -- fail ALTER PUBLICATION testpub3 ADD TABLES IN SCHEMA pub_test |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 502a8749715e9b94f44f339c | -- failure - add a table with column list when there is already a schema in the -- publication ALTER PUBLICATION testpub_tbl9 ADD TABLE public.testpub_tbl7(a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 52d7259230f9645916abd830 | ALTER PUBLICATION testpub_fortable SET TABLE testpub_tbl1 (id, ctid) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 559de4f431d4ed3699bd9eba | -- only parent is listed as being in publication, not the partition ALTER PUBLICATION testpub_forparted ADD TABLE testpub_parted |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 56db355538e3514f6734f8ac | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (GREATEST(a, 10) > 10) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 58dce02ea105db84fbc46b2c | -- 1b. REPLICA IDENTITY is DEFAULT and table has no PK ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_nopk WHERE (a > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 5a1e67e8006f2c446f8e69ad | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk (a, b, c, d) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 5cc9b5f71b8e583a67857d1d | ALTER PUBLICATION testpub5 ADD TABLE testpub_rf_tbl1 WHERE (a >= testpub_rf_func2()) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 5e40bbae0f53b088eb04d38c | -- fail - cannot use column list for partitioned table ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk (a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 5e7064cf3c1ff6c5686c9218 | -- fail - non-immutable functions are not allowed. random() is volatile. ALTER PUBLICATION testpub5 ADD TABLE testpub_rf_tbl1 WHERE (a < random()) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 5f2808070f07fc14d2a104eb | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk (a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 5f570c9908548a44966948f7 | ALTER PUBLICATION testpub_table_ins ADD TABLE testpub_tbl5 (a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 6085fd07943b23b086f3a045 | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (ARRAY[a] <@ ARRAY[2, 4, 6]) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 63f89c47e089575192553add | -- should be able to set table to schema publication ALTER PUBLICATION testpub_forschema SET TABLE pub_test.testpub_nopk |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 6657d0ed224e68d2605dc36c | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk (b) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 6786ce81ce5d507063b13a46 | ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl6 (a, b, c) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 6bcb609b45f35135e00ace51 | -- ok - can use column list for partition ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk_1 (a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 6ccd84b272ecc766800072f6 | -- 1b. REPLICA IDENTITY is DEFAULT and table has no PK ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_nopk (a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 6e2f5588791e1a4e56698a33 | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_nopk WHERE (c > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 742e4e5f326fc0befe37cdbb | -- ok ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, c) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 7933a572a55073a5ef65632f | ALTER PUBLICATION testpub_default ADD TABLE testpub_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 7a92af7d292fa2c4b855e056 | ALTER PUBLICATION testpub5 ADD TABLE testpub_rf_tbl1 WHERE (b < '2' COLLATE user_collation) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 7bcc8506216519ebeadcc065 | -- ok - only publish table with column list ALTER PUBLICATION testpub_tbl9 SET TABLE public.testpub_tbl7(a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 7bf11b708d79adb912fab539 | -- fail - can't add to for all tables publication ALTER PUBLICATION testpub_foralltables ADD TABLE testpub_tbl2 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 7d85d0f10d0f46fecad4a383 | -- should be able to add a table of the same schema to the schema publication ALTER PUBLICATION testpub_forschema ADD TABLE pub_test.testpub_nopk |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 7e913d982e7f8b0f5ae03515 | ALTER PUBLICATION testpub2 ADD TABLE testpub_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 7f9a87d58aef3386f256c493 | -- error: replica identity "a" not included in the column list ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (b, c) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 7fe1f081a326903f4c947b60 | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl5 WHERE (xmlexists('//foo[text() = ''bar'']' PASSING BY VALUE a)) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 812a3f49f6dfaf028738bc65 | -- fail - publication WHERE clause must be boolean ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl3 WHERE (1234) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 83fa4621f6698c82e3005b00 | ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl7 (a, b) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 85b5058aa1212043d7c4e888 | -- ok - conditional expressions are allowed ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl5 WHERE (a IS DOCUMENT) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 85f3e538cee384b6054e8431 | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (COALESCE(b, 'foo') = 'foo') |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 861a13507572c4a18f19d1e2 | -- Now change the root column list to use a column "b" -- (which is not in the replica identity) ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk_1 (b) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 899a2b0abe8024e93ae15a1a | -- no dice -- ok: for insert-only publication, any column list is acceptable ALTER PUBLICATION testpub_fortable_insert ADD TABLE testpub_tbl5 (b, c) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 8a9abe99ffa36ad6ea342995 | ALTER PUBLICATION testpub_default SET (publish = update) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 8bda94eca54403ffa12c9394 | -- ok - can use row filter for partitioned table ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk WHERE (b > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 8c1633b050c3026a140cc887 | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_nopk (a, b, c, d) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 8d7ec67e8f09cebea22d89b7 | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (a IS DISTINCT FROM 5) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 8df5e5c2cdc53071fd3d9afe | -- ok - NULLIF is allowed ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (NULLIF(1,2) = a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 957f6b30e47cf09c369ae9d4 | ALTER PUBLICATION testpub_col_list ADD TABLE testpub_tbl8 (a, c) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 967c3dac1ea2808be7af9109 | -- fail - can't add schema to 'FOR ALL TABLES' publication ALTER PUBLICATION testpub_foralltables ADD TABLES IN SCHEMA pub_test |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 9ad2a5b2b8ff00148104cbe5 | -- ok - drop table ALTER PUBLICATION testpub_tbl9 DROP TABLE public.testpub_tbl7 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 9c6dabc0e20c711daeb52dfa | -- failure - cannot SET column list and schema together ALTER PUBLICATION testpub_tbl9 SET TABLES IN SCHEMA public, TABLE public.testpub_tbl7(a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 9cf433a0d5a92346a6cca172 | ALTER PUBLICATION testpub1_forschema DROP TABLES IN SCHEMA pub_test1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 9e3bf76ec4267effae8401a1 | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk (c) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | a1788f53fc8b2cede5b672d7 | ALTER PUBLICATION testpub_ins_trunct ADD TABLE pub_test.testpub_nopk, testpub_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | a237738640e1de3cbfb23551 | -- error: system attributes "ctid" not allowed in column list ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, ctid) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | a612309ee696554109396e49 | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_nopk (d) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | a7de8f622f81bb26a141310d | ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5d |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | a84bebf064e2376259410b57 | ALTER PUBLICATION testpub_forparted DROP TABLE testpub_parted |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | b060466f32ee21469e27ffb2 | -- ok: the same thing, but try plain ADD TABLE ALTER PUBLICATION testpub_col_list DROP TABLE testpub_tbl8 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | b15008af5350ecace71abe5f | ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl6 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | b34933b73328f79a92028278 | -- fail - nonexistent ALTER PUBLICATION testpub_default DROP TABLE pub_test.testpub_nopk |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | b8d5fece8f26185d5123a134 | -- fail - can't drop schema from 'FOR ALL TABLES' publication ALTER PUBLICATION testpub_foralltables DROP TABLES IN SCHEMA pub_test |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | bb24d0c00b15ead76037f34f | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_nopk (c) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | bce10bf030b3aa5a86af9f71 | -- ok - immutable built-in functions are allowed ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl4 WHERE (length(g) < 6) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | be5a93bc99d5240ec596d80a | -- should be able to add schema to 'FOR TABLE' publication ALTER PUBLICATION testpub_fortable ADD TABLES IN SCHEMA pub_test |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | be5c7a59b3c5d7a87fb94fda | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk WHERE (c > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | bed15e076e510d241e77e7e1 | ALTER PUBLICATION testpub_both_filters ADD TABLE testpub_tbl_both_filters (a,c) WHERE (c != 1) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | bffb14318544190ec2ed5770 | -- Now change the root filter to use a column "b" -- (which is not in the replica identity) ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk_1 WHERE (b > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | c28fe9d30a3a648fc7614fd8 | -- ok - can use row filter for partition ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk_1 WHERE (a > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | c4479debd7fd9bfdf1d78bd3 | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (ROW(a, 2) IS NULL) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | c6f55e0004ca70de107d8039 | -- cleanup pub_test1 schema for invalidation tests ALTER PUBLICATION testpub2_forschema DROP TABLES IN SCHEMA pub_test1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | c8787237081f5ece753529a0 | -- ok - built-in type coercions between two binary compatible datatypes are allowed ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (b::varchar < '2') |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | c8bad2dbff96a97953d30969 | ALTER PUBLICATION testpub_foralltables SET (publish = 'insert, update') |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | d7832e8ac555b07df6a35244 | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE ((a > 5) IS FALSE) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | dc40c55e35a1e1878ac541ed | -- fail - already added ALTER PUBLICATION testpub_fortbl ADD TABLE testpub_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | e24f57dfdf585d3b3729cf2e | ALTER PUBLICATION testpub5 SET TABLE testpub_rf_tbl1 WHERE (a IN (2, 4, 6)) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | e54302750e198e033c1af83b | -- failure - specify a schema when there is already a column list in the -- publication ALTER PUBLICATION testpub_tbl9 ADD TABLES IN SCHEMA public |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | e5534ea190ad8050de52f72c | ALTER PUBLICATION testpub_forparted SET (publish_via_partition_root = true) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | eb10fe780d623a2b11665e5f | -- fail - cannot use row filter for partitioned table ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk WHERE (a > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | ed188bb77cc64f702810b4b1 | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk WHERE (d > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | ee57689f1a244c12c2e58372 | ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_pk WHERE (a > 99) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | f1a4835c6798466fbeea94f8 | ALTER PUBLICATION testpub_fortable DROP TABLE testpub_tbl6 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | f39713452e9ce688d31e4659 | ALTER PUBLICATION testpub_col_list ADD TABLE testpub_tbl8 (a, b) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | f4c9f0a54e5585b5c5243e19 | -- should be able to set publication with schema and table of the same schema ALTER PUBLICATION testpub6 SET TABLES IN SCHEMA testpub_rf_schema2, TABLE testpub_rf_schema2.testpub_rf_tbl6 WHERE (i <... |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | fa84e21d7f1116e10338005f | ALTER PUBLICATION testpub_default ADD TABLE pub_test.testpub_nopk |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | faa7e5f23b2ac74375864cfb | -- ok: stored generated column "d" can be in the list too ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, d) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | fc3cb3903bca7dab8f30ea24 | ALTER PUBLICATION testpub_fortable SET TABLE testpub_tbl5 (a, a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | fc92f39efcf15148dc964260 | -- remove partitioned table's row filter ALTER PUBLICATION testpub6 SET TABLE rf_tbl_abcd_part_pk |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | ffc44839d983b9a73fee56ab | -- fail - can't add to for all tables publication ALTER PUBLICATION testpub_foralltables SET TABLE pub_test.testpub_nopk |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 1335807b4a4beb8c4d3786d2 | -- fail ALTER SUBSCRIPTION regress_doesnotexist CONNECTION 'dbname=regress_doesnotexist2' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 180c3905588453cf06b49567 | -- ok - add two publications into subscription ALTER SUBSCRIPTION regress_testsub ADD PUBLICATION testpub1, testpub2 WITH (refresh = false) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 2b09d4a12d8414d7ed952928 | -- fail ALTER SUBSCRIPTION regress_testsub SKIP (lsn = '0/0') |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 39641742bbe44371cf116c17 | ALTER SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist2' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 3feb9aa752472a6839ff532d | -- fail - publication used more than once ALTER SUBSCRIPTION regress_testsub ADD PUBLICATION testpub1, testpub1 WITH (refresh = false) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 42a43828c66b3607d911540a | ALTER SUBSCRIPTION regress_testsub_foo SET (synchronous_commit = foobar) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 49e0e6b9f4e537927cd13555 | ALTER SUBSCRIPTION regress_testsub SET (run_as_owner = false) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 527411375d52fb4a9fa1db67 | ALTER SUBSCRIPTION regress_testsub REFRESH PUBLICATION |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 535d4a6928fa2db9a82650d5 | ALTER SUBSCRIPTION regress_testsub SET (password_required = false) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 690034a2bb7359fe28770314 | -- fail ALTER SUBSCRIPTION regress_testsub SET (slot_name = '') |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 730e52e1da0e8539e54bf8ec | ALTER SUBSCRIPTION regress_testsub SET (failover) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 73d8e03f95c69820abbb0e5b | -- fail - publication does not exist in subscription ALTER SUBSCRIPTION regress_testsub DROP PUBLICATION testpub3 WITH (refresh = false) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 7716eba3a2df0e8d4d20b5a6 | ALTER SUBSCRIPTION regress_testsub SET (slot_name = NONE) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 7b0e56207c2688dbc131085f | -- ok ALTER SUBSCRIPTION regress_testsub SKIP (lsn = '0/12345') |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 82cd702c8d4676c354d15ebd | ALTER SUBSCRIPTION regress_testsub SET (create_slot = false) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 8677dde83960d5fba61a6bee | ALTER SUBSCRIPTION regress_testsub3 REFRESH PUBLICATION |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 8f926de3ce7ac5befab7cac8 | ALTER SUBSCRIPTION regress_testsub SET PUBLICATION mypub WITH (refresh = true) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | 952b8c11b154d7472a22543d | -- fail ALTER SUBSCRIPTION regress_testsub3 ENABLE |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | a16244e3aa372d1c395723d3 | -- ok - delete publications ALTER SUBSCRIPTION regress_testsub DROP PUBLICATION testpub1, testpub2 WITH (refresh = false) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | b4ebd07abf74a82a97748900 | -- fail - invalid connection string during ALTER ALTER SUBSCRIPTION regress_testsub CONNECTION 'foobar' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | b78e045c0c7a826ef9271dd9 | ALTER SUBSCRIPTION regress_testsub SET (slot_name = 'newname') |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | b992def84da137b440d25145 | -- fail - all publications are deleted ALTER SUBSCRIPTION regress_testsub DROP PUBLICATION testpub, testpub1, testpub2 WITH (refresh = false) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | cfc5ddeeee0cd193f503a6e1 | ALTER SUBSCRIPTION regress_testsub ENABLE |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | d9e43ca519cc86ea8ee09cf1 | ALTER SUBSCRIPTION regress_testsub DISABLE |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | e2c2eb66b96bb6894c2749ed | ALTER SUBSCRIPTION regress_testsub_foo SET (synchronous_commit = local) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SUBSCRIPTION_STMT | e8960a1ae4ff6e63ffb74c5c | ALTER SUBSCRIPTION regress_testsub SET (run_as_owner = true) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 0aa6eb85530206521545a5fe | -- ok ALTER SYSTEM SET DateStyle = 'ISO, MDY' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 0d81bff3e032f3edfc51cb14 | ALTER SYSTEM SET work_mem = 8192 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 121d9264c1904b13f20e16a0 | -- Superuser should be able to ALTER SYSTEM SET a non-existent custom GUC. ALTER SYSTEM SET none.such = 'whiz bang' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 1885e9db4422db6c6f3200e1 | ALTER SYSTEM SET test_oat_hooks.user_var1 = true |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 2334c315db33ac36a53b8130 | -- ok ALTER SYSTEM RESET lc_messages |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 2753776f9a1cc62ebed8187e | -- fail, cannot be changed ALTER SYSTEM RESET block_size |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 2e3e53b9a95a7b93ed4cd8df | -- fail, insufficient privileges ALTER SYSTEM SET shared_buffers = 50 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 2e60728aff73de9ee4f87e7a | -- ok ALTER SYSTEM SET lc_messages = 'C' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 3633494edf4f11f81dc00e0d | -- ok ALTER SYSTEM SET ssl_renegotiation_limit = 0 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 3d6d55115020530e5643eea5 | -- fail, requires reload ALTER SYSTEM SET autovacuum = OFF |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 406f1f21ae74fda0996ae25d | -- ok ALTER SYSTEM RESET jit_debugging_support |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 41e51e94d25af34205aa60a2 | -- fail, cannot be changed ALTER SYSTEM RESET config_file |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 4395ec46568fe267239a30b0 | -- Can set synchronized_standby_slots to a non-existent slot name ALTER SYSTEM SET synchronized_standby_slots='missing' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 4d5e0daac4bcb9d0f2fccc96 | -- ok, privileges have been granted ALTER SYSTEM RESET max_stack_depth |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 605f7aa3f707cb8277754328 | ALTER SYSTEM SET auto_explain.bogus = 1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 623e913f44667f4233c3cc35 | -- fail, cannot be changed ALTER SYSTEM RESET ssl_renegotiation_limit |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 624b7875692d5a241eb2cc76 | ALTER SYSTEM SET test_oat_hooks.user_var2 = true |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 6a57d189d7b321458cebf6e5 | ALTER SYSTEM SET autovacuum_work_mem = 32 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 6b03da04d2109dede5d8996c | -- ok ALTER SYSTEM SET config_file = '/usr/local/data/postgresql.conf' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 834fdfa0cb74bb671de52109 | -- ok, privileges have been granted ALTER SYSTEM RESET ALL |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 8deaed599469dea79cbdf049 | -- cannot be changed now ALTER SYSTEM RESET temp_file_limit |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 9e8afb469e93b38de15238d5 | -- ok ALTER SYSTEM RESET shared_buffers |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | 9f1954da86bb6ab5bbda6157 | ALTER SYSTEM RESET work_mem |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | a6c97c4c5a5ab05fc994a724 | -- fail, insufficient privileges ALTER SYSTEM RESET autovacuum_multixact_freeze_max_age |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | bacec581fddf1ec00130ca2e | -- ok -- Test for GUC synchronized standby slots -- Cannot set synchronized_standby_slots to an invalid slot name ALTER SYSTEM SET synchronized_standby_slots='invalid*' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | c8857a2212f1c0088ac42078 | -- fail, requires restart ALTER SYSTEM SET autovacuum_freeze_max_age = 1000050000 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | c8e4e3d57470085b038952e4 | ALTER SYSTEM SET test_oat_hooks.super_var2 = true |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | c9e9af1b29d92e652acb6e7a | -- ok ALTER SYSTEM RESET autovacuum_freeze_max_age |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | d78d6afdba6fdd02915ee78e | -- ok ALTER SYSTEM RESET DateStyle |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | de9c0908edf789fc8c3ad8a5 | -- fail, cannot be set after connection start ALTER SYSTEM SET jit_debugging_support = OFF |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | e2dd4fe72ec57dbd7fa385bc | -- ok ALTER SYSTEM RESET autovacuum |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | e78c489faf521460b31d35ef | -- fail, cannot be changed ALTER SYSTEM SET block_size = 50 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | e8cb53f33a3af2fdfd726c6b | -- fail, insufficient privileges ALTER SYSTEM SET none.such2 = 'whiz bang' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | ea85e55d5144c9d36eeaaaab | -- ok ALTER SYSTEM RESET ignore_system_indexes |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | efa31dd2ef119e0ed9749ad8 | ALTER SYSTEM SET test_oat_hooks.super_var1 = true |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | f05e87657509b082e0446e94 | -- fail, cannot be set after connection start ALTER SYSTEM SET ignore_system_indexes = OFF |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | f0a6c8746594fd70dd74a4f2 | -- ok ALTER SYSTEM RESET autovacuum_work_mem |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | f28d251eaf447dbf3918b6e7 | -- ok, privileges have been granted ALTER SYSTEM SET max_stack_depth = '100kB' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | f2e32e818f6057d7b17579ff | ALTER SYSTEM RESET auto_explain.bogus |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_SYSTEM_STMT | ff6ddcfd6472a90b9328481d | -- Reset the GUC ALTER SYSTEM RESET synchronized_standby_slots |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_TABLE_MOVE_ALL_STMT | 11cc817c67fe3823190415b5 | ALTER MATERIALIZED VIEW ALL IN TABLESPACE regress_tblspace_renamed SET TABLESPACE pg_default |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_TABLE_MOVE_ALL_STMT | 6754663b4e19bbf1fe34dbbe | ALTER TABLE ALL IN TABLESPACE regress_tblspace_renamed SET TABLESPACE pg_default |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_TABLE_MOVE_ALL_STMT | ac4fc7f2012d101a93ae7053 | ALTER INDEX ALL IN TABLESPACE regress_tblspace_renamed SET TABLESPACE pg_default |
@@ -618,127 +440,9 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_CREATE_PLANG_STMT | a59703ad5d06c68426e329ff | CREATE LANGUAGE alt_lang2 HANDLER plpgsql_call_handler |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_PLANG_STMT | b143f564c3e37706079058e0 | -- -- Procedural Language -- CREATE LANGUAGE alt_lang1 HANDLER plpgsql_call_handler |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_PLANG_STMT | f4ee38b6cf870facbb4c5456 | CREATE TRUSTED LANGUAGE plsample HANDLER plsample_call_handler |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 03a66b4f338787a1f3cbf6d6 | -- Generated columns in column list, when 'publish_generated_columns'='none' CREATE PUBLICATION pub1 FOR table gencols(a, gen1) WITH (publish_generated_columns = none) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 06eb811f9ec5e440d6bdad0f | -- check create publication on an object which is not schema CREATE PUBLICATION testpub1_forschema1 FOR TABLES IN SCHEMA testpub_view |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 09261ae46a3ce91cf6d2dee9 | CREATE PUBLICATION dummy_pub |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 09e480c8fc9f56c078550714 | -- ok CREATE PUBLICATION testpub3 FOR TABLES IN SCHEMA pub_test |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 1179d8e348f3f5cd4ef7dc5c | CREATE PUBLICATION testpub6 FOR TABLE rf_bug WHERE (status = 'open') WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 143b8daab1c089f74da48812 | CREATE PUBLICATION testpub4_forschema FOR TABLES IN SCHEMA "CURRENT_SCHEMA" |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 1749ea534b59f90accf48e54 | CREATE PUBLICATION testpub6 FOR TABLE rf_tbl_abcd_pk (a, b) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 1922b5c82d9a31fcc3478c87 | CREATE PUBLICATION testpubpart_forschema FOR TABLES IN SCHEMA pub_testpart2 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 2897635b6f4de4db02753b47 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 2c2375960320f34b0962657e | -- failure - cannot use column list and schema together CREATE PUBLICATION testpub_tbl9 FOR TABLES IN SCHEMA public, TABLE public.testpub_tbl7(a) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 2d5e0efa1560c9a5112495a2 | CREATE PUBLICATION testpub6 FOR TABLES IN SCHEMA testpub_rf_schema2 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 32446179331e3134e1c8be06 | -- fail - temporary table CREATE PUBLICATION testpub_fortemptbl FOR TABLE testpub_temptbl |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 35daaf75eaa8dcb07dae65e9 | CREATE PUBLICATION testpub3_forschema |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 38ca3cba73bde1fa8e567308 | CREATE PUBLICATION testpub_fortable_insert WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 42c158e35d2cb2224f110f79 | CREATE PUBLICATION testpub_syntax1 FOR TABLE testpub_rf_tbl1, ONLY testpub_rf_tbl3 WHERE (e < 999) WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 486296a50665ad66774455d4 | CREATE PUBLICATION testpub_dups FOR TABLE testpub_rf_tbl1 WHERE (a = 1), testpub_rf_tbl1 WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 4a88011ed4300ea926b7eba9 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns = stored, publish_generated_columns = none) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 4b3facd48ac0fc79bb76175f | CREATE PUBLICATION testpub_foralltables FOR ALL TABLES |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 4ba171237ad8c25e20d465eb | CREATE PUBLICATION dump_pub_all FOR TABLE ONLY pubme.t0, TABLE ONLY pubme.t1 WHERE (c < 0), TABLES IN SCHEMA pubme, TABLES IN SCHEMA pubme2 WITH (publish_via_partition_root = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 4ed59fd4b92d388f7cb818c2 | CREATE PUBLICATION addr_pub_schema FOR TABLES IN SCHEMA addr_nsp |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 4f5adf24b6391a3bd88e3503 | -- fail - system columns are not allowed CREATE PUBLICATION testpub6 FOR TABLE testpub_rf_tbl1 WHERE ('(0,1)'::tid = ctid) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 52152bb6f5dc475835defc46 | CREATE PUBLICATION pub FOR TABLE target_tbl |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 53328fec1ac616e1f2430f39 | -- fail CREATE PUBLICATION testpub3 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 5417f8acdb300810551841f9 | CREATE PUBLICATION testpub_xxx WITH (publish = 'cluster, vacuum') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 54aed3337db56625b868ac83 | CREATE PUBLICATION pub1 FOR ALL TABLES |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 560ad5263c1b9252d58d1564 | CREATE PUBLICATION dump_pub_nsp_1ct FOR TABLES IN SCHEMA pubme |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 5f5f52f00a84465abddbf778 | CREATE PUBLICATION testpub_both_filters |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 5f83b3039ccdfe3a4592cd44 | CREATE PUBLICATION testpub_dups FOR TABLE testpub_rf_tbl1, testpub_rf_tbl1 WHERE (a = 2) WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 5f9ef6228b17e740e0972477 | CREATE PUBLICATION testpubpart_forschema FOR TABLES IN SCHEMA pub_testpart1 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 60878ba0024ba5a865c0f717 | CREATE PUBLICATION dump_pub_nsp_2ct FOR TABLES IN SCHEMA pubme, TABLES IN SCHEMA pubme2 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 60ab7eb7164288d01c2e6599 | CREATE PUBLICATION testpub4 FOR TABLES IN SCHEMA pub_test |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 63699738efc0f83fe7344851 | -- check create publication on a schema that does not exist CREATE PUBLICATION testpub_forschema FOR TABLES IN SCHEMA non_existent_schema |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 6899d8f1e683ae5b6ab4c897 | CREATE PUBLICATION testpub_foralltables FOR ALL TABLES WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 6d0c35883f1994ec4f535f31 | CREATE PUBLICATION testpub_forschema FOR TABLES IN SCHEMA CURRENT_SCHEMA |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 6dfe9fb009f4d92b020e64c9 | CREATE PUBLICATION testpub_default |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 70ad35693fd583a851b3681b | -- Schema publication that does not include the schema that has the parent table CREATE PUBLICATION pub FOR TABLES IN SCHEMA sch2 WITH (PUBLISH_VIA_PARTITION_ROOT=0) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 732731ba3f57f3c1c3a8ba67 | create publication pub1 for table alter1.t1, tables in schema alter2 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 7c8fdc7c5818f3a09bad096a | CREATE PUBLICATION testpub_table_ins WITH (publish = 'insert, truncate') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 7e4852556bdf381938cfbb98 | CREATE PUBLICATION testpub_dups FOR TABLE testpub_tbl1, testpub_tbl1 (a) WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 7f1f400957e7d499a3faf91e | CREATE PUBLICATION testpub5_forschema FOR TABLES IN SCHEMA CURRENT_SCHEMA, "CURRENT_SCHEMA" |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 80ba0b632a3f02e48cb926e4 | CREATE PUBLICATION testpub_xxx WITH (publish_via_partition_root = 'true', publish_via_partition_root = '0') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 854a2977540b65cdd77b5339 | CREATE PUBLICATION testpub_forschema_fortable FOR TABLES IN SCHEMA pub_test1, TABLE pub_test2.tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 86be625c7824399044c8f413 | -- =================================================================== -- test error case for create publication on foreign table -- ================================================================... |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 8796caefd4e58608a5a9e5b8 | CREATE PUBLICATION testpub_ins_trunct WITH (publish = insert) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 8a9ea69b3d13cc16dfc10caf | -- ok - only publish schema CREATE PUBLICATION testpub_tbl9 FOR TABLES IN SCHEMA public |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 8bfda548fd0b04fa309bf316 | CREATE PUBLICATION testpub_forparted |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 8dcf5ca665068956dd435507 | -- fail - view CREATE PUBLICATION testpub_fortbl FOR TABLE testpub_view |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 8f661fedfdeb925d159ae2ca | CREATE PUBLICATION pub FOR TABLES IN SCHEMA sch1 WITH (PUBLISH_VIA_PARTITION_ROOT=1) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 8fa519e0e9fdae36b3492f51 | -- fail - system table CREATE PUBLICATION testpub_forsystemtbl FOR TABLE pg_publication |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 90ef26fa007e64ce56fa4b9c | CREATE PUBLICATION testpub_forschema FOR TABLES IN SCHEMA pub_test |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 92cdda89011e57af1205066f | CREATE PUBLICATION testpub8 FOR TABLE testpub_rf_tbl7 WHERE (y > 100) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 943cc6a8a363ae7a8cfd07bb | CREATE PUBLICATION testpub_dups FOR TABLE testpub_tbl1 (a), testpub_tbl1 WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 94d27a9ccede98814eaa115d | -- Table publication that does not include the parent table CREATE PUBLICATION pub FOR TABLE sch2.tbl1_part1 WITH (PUBLISH_VIA_PARTITION_ROOT=0) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 9abb37de72b3a7de6e36f807 | CREATE PUBLICATION testpub7 FOR TABLE testpub_rf_tbl6 WHERE (y > 100) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a4a0b8e031456fa3739f07b4 | CREATE PUBLICATION pub1 FOR ALL TABLES WITH (publish_generated_columns = stored) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a4acaff1d09eb7bb1e2f80d7 | CREATE PUBLICATION testpub_rf_yes FOR TABLE testpub_rf_tbl1 WHERE (a > 1) WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a50a913380e9016947e12064 | -- Schema publication that does not include the schema that has the parent table CREATE PUBLICATION pub FOR TABLES IN SCHEMA sch2 WITH (PUBLISH_VIA_PARTITION_ROOT=1) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a576379b73bc054222f16159 | -- should be able to create publication with schema and table of the same -- schema CREATE PUBLICATION testpub_for_tbl_schema FOR TABLES IN SCHEMA pub_test, TABLE pub_test.testpub_nopk |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a5e09d1078d0b1f769deaf71 | -- error - generated column "b" must be published explicitly as it is -- part of the REPLICA IDENTITY index. CREATE PUBLICATION pub_gencol FOR TABLE testpub_gencol |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a83ecb627802fc0ef90a1804 | CREATE PUBLICATION testpub3 FOR TABLE testpub_tbl3 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a97ca272571c3a34f11bc35b | CREATE PUBLICATION testpub6 FOR TABLE rf_tbl_abcd_pk WHERE (a > 99) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | ad0dbf221b3f5cea215175e8 | -- fail - already added CREATE PUBLICATION testpub_fortbl FOR TABLE testpub_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | aed21f6e5d7ea1f3d1823482 | CREATE PUBLICATION testpub6_forschema FOR TABLES IN SCHEMA "CURRENT_SCHEMA", CURRENT_SCHEMA |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | aedeb29a127920e699f50398 | CREATE PUBLICATION testpub_fortable FOR TABLE testpub_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | b001b2b357e5cd6aa750fcbd | CREATE PUBLICATION testpub1_forschema FOR TABLES IN SCHEMA pub_test1 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | b1600339b04bcecb1f435be5 | CREATE PUBLICATION testpub_col_list FOR TABLE testpub_tbl8 (a, b) WITH (publish_via_partition_root = 'true') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | b1c0f6277b26e1ef8ede216b | CREATE PUBLICATION testpub_fortable FOR TABLE "CURRENT_SCHEMA"."CURRENT_SCHEMA" |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | b1f39566e0f5f35c1dc739d0 | -- ok - generated column "b" is published explicitly CREATE PUBLICATION pub_gencol FOR TABLE testpub_gencol with (publish_generated_columns = stored) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | b7f6db8a68a912f0bfd64083 | -- fail - unlogged table CREATE PUBLICATION testpub_forunloggedtbl FOR TABLE testpub_unloggedtbl |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | b88eb17d6e340cc0da05bae4 | CREATE PUBLICATION testpub2 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | bba05a23a2e5c2a727d31c7e | CREATE PUBLICATION dump_pub_qual_2ct FOR TABLE ONLY pubme.t0 (c) WHERE (c > 0), TABLE ONLY pubme.t1 (c) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | c5cbc7689ee5e5759d0553b6 | -- fail - row filter expression is not simple CREATE PUBLICATION testpub6 FOR TABLE testpub_rf_tbl1 WHERE (a IN (SELECT generate_series(1,5))) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | c605dd105a9dfab5c03c9395 | -- error cases CREATE PUBLICATION testpub_xxx WITH (foo) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | d7b4cba4cd6e590cd6415c46 | -- Table publication that does not include the parent table CREATE PUBLICATION pub FOR TABLE sch2.tbl1_part1 WITH (PUBLISH_VIA_PARTITION_ROOT=1) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | d7ebfe49ac3aae32cc22d215 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns = foo) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | d9b53543a112338e43fe8ac2 | CREATE PUBLICATION testpub_fortable_forschema FOR TABLE pub_test2.tbl1, TABLES IN SCHEMA pub_test1 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | dcc8dc344c5f9e7c7e2ed636 | CREATE PUBLICATION dump_pub_qual_1ct FOR TABLE ONLY pubme.t0 (c, d) WHERE (c > 0) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | dd69a5d876bd89e29dffa206 | CREATE PUBLICATION testpub_rf_no FOR TABLE testpub_rf_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | de63ef737b22077e501aa22b | CREATE PUBLICATION addr_pub FOR TABLE addr_nsp.gentable |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | e03d0dc87cd929857642068a | CREATE PUBLICATION testpub_fortbl FOR TABLE testpub_tbl1, pub_test.testpub_nopk |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | e0a7a3920b7a2acded7dbd0c | CREATE PUBLICATION testpub_syntax2 FOR TABLE testpub_rf_tbl1, testpub_rf_schema1.testpub_rf_tbl5 WHERE (h < 999) WITH (publish = 'insert') |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | e0db9782d0ff4043a66a5571 | CREATE PUBLICATION testpub6 FOR TABLE testpub_rf_tbl3 WHERE (e =#> 27) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | f14dd4f113beac4ee8ef7ec9 | CREATE PUBLICATION testpub_forparted1 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | f22ecfe8ddb8e0e775128929 | -- check create publication on a system schema CREATE PUBLICATION testpub_forschema FOR TABLES IN SCHEMA pg_catalog |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | f3552df4f4679386ebece8fe | CREATE PUBLICATION testpub4 FOR TABLE ONLY testpub_tbl3 |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | fdbd82862a3f0a4b6962d85a | -- Firstly, test using the option publish='insert' because the row filter -- validation of referenced columns is less strict than for delete/update. CREATE PUBLICATION testpub5 FOR TABLE testpub_rf... |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_STMT | 5f4d1d0616ac091ef967f76f | CREATE TABLE withoid() WITH (oids) |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_STMT | 7bfbc8c3dfe3165c0366e675 | -- Specifying name only for a non-Boolean option should fail CREATE TABLE reloptions_test2(i INT) WITH (fillfactor) |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_STMT | e06e6ec92a7d3f86807488e6 | CREATE TEMP TABLE fktable2 (fk int references pktable ENFORCED NOT ENFORCED) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 07ebaa7b064e4b49306c6429 | -- fail - origin must be either none or any CREATE SUBSCRIPTION regress_testsub4 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (slot_name = NONE, connect = false, origin = foo) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 121e216e1ced684bb6b5e787 | CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION mypub WITH (connect = false, create_slot = false, copy_data = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 12439c3e6f6262a49f4bba63 | CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION foo WITH (connect = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 1bc1fd65972004b80c5e4695 | CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (slot_name = NONE, enabled = false, create_slot = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 2873507ccf9d80d776473693 | -- fail - duplicate publications CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION foo, testpub, foo WITH (connect = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 28c4812f46a9d3ddd155a2c0 | CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, create_slot = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 2e4c5743cb12334c794ef9d3 | CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (slot_name = NONE) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 300908b763a237434dff2c47 | CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (slot_name = NONE, enabled = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 48875bb2b09f5c476970cf96 | CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (slot_name = NONE, create_slot = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 50657bd8d95d4380b3cff5e9 | -- fail - streaming must be boolean or 'parallel' CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, streaming = foo) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 53c3e13612b844d7ba68acb9 | -- fail -- fail - binary must be boolean CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, binary = foo) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 6ea0f4c2a75237616b7f2c41 | -- fail, connection string parses, but doesn't work (and does so without -- connecting, so this is reliable and safe) CREATE SUBSCRIPTION regress_testsub5 CONNECTION 'port=-1' PUBLICATION testpub |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 74985fcf1ece2301f2590104 | -- fail - invalid option combinations CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, copy_data = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 74b84d9aa7ea6b8e0c320163 | -- ok - with slot_name = NONE CREATE SUBSCRIPTION regress_testsub3 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (slot_name = NONE, connect = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 7cf1cf973f145dfbd0e9bf75 | CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (slot_name = NONE, enabled = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 7e5d39abf6df01db45765f7d | CREATE SUBSCRIPTION regress_testsub CONNECTION 'testconn' PUBLICATION testpub WITH (create_slot) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 8dde59729ae2e6dde26db2e0 | -- now it works CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, two_phase = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | 9789e81a7cd1f8fc86dbc0b0 | -- fail, connection string does not parse CREATE SUBSCRIPTION regress_testsub5 CONNECTION 'i_dont_exist=param' PUBLICATION testpub |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | a658582fda1a99cc2d87dcfa | -- ok CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | acace7ce9ec2246cf1baa851 | CREATE SUBSCRIPTION dummy_sub CONNECTION '' PUBLICATION foo WITH (connect = false, slot_name = NONE) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | ad9ac43f86f69d6187fad88b | -- fail - disable_on_error must be boolean CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, disable_on_error = foo) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | b0f9ce1025e5223731723005 | -- now it works CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, binary = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | b683a3797a334a1f4dd6f770 | -- now it works CREATE SUBSCRIPTION regress_testsub4 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (slot_name = NONE, connect = false, origin = none) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | cf7b711e3b531858b78a4d9c | -- now it works CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, streaming = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | e0bb437e07700e035271d6d4 | -- two_phase and streaming are compatible. CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, streaming = true, two_phase = true) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | e703de3ead0aa13b4580e47b | -- fail - invalid connection string CREATE SUBSCRIPTION regress_testsub CONNECTION 'testconn' PUBLICATION testpub |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | e7cbd03da2d7fefed670a854 | CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist password=regress_fakepassword' PUBLICATION testpub WITH (connect = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | ec38b0152d2e9a8e7faa83bd | -- fail - two_phase must be boolean CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, two_phase = foo) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | ed160f3bc7887a90a380e59b | CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, password_required = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | f38420103e8b15ccadea4121 | -- now it works CREATE SUBSCRIPTION regress_testsub CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, disable_on_error = false) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | f8c814445dbe746122d71344 | CREATE SUBSCRIPTION regress_addr_sub CONNECTION '' PUBLICATION bar WITH (connect = false, slot_name = NONE) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_SUBSCRIPTION_STMT | ffa625383ceb5c3c97e2cc83 | CREATE SUBSCRIPTION regress_testsub2 CONNECTION 'dbname=regress_doesnotexist' PUBLICATION testpub WITH (connect = false, enabled = true) |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_TABLE_AS_STMT | 0c130d849b16c1f8a60d6324 | CREATE TEMPORARY TABLE q5_prep_results AS EXECUTE q5(200, 'DTAAAA') |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_TABLE_AS_STMT | 2b8ba84770bdc5cb524e843b | CREATE TEMPORARY TABLE pgss_ctas_2 AS EXECUTE test_prepare_pgss |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_TABLE_AS_STMT | 3f00e78b511bbcca59d0def5 | CREATE TABLE selinto_schema.tbl_nodata3 (a) AS EXECUTE data_sel WITH NO DATA |
@@ -815,11 +519,6 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_DROP_STMT | c952ec5b570621793bb4cd8f | DROP CAST (mood AS json) |
 | ERROR | PG_QUERY__NODE__NODE_DROP_STMT | eefcba6d2aafb6a6a760fefe | DROP CAST (text AS casttesttype) |
 | ERROR | PG_QUERY__NODE__NODE_DROP_STMT | f7ead06a3e19dd771acbf19e | DROP TRANSFORM IF EXISTS FOR hstore LANGUAGE fake_lang |
-| ERROR | PG_QUERY__NODE__NODE_DROP_SUBSCRIPTION_STMT | 1b487efc733e2383893b2462 | DROP SUBSCRIPTION regress_addr_sub |
-| ERROR | PG_QUERY__NODE__NODE_DROP_SUBSCRIPTION_STMT | 2b8c6e393bc19904af95897a | DROP SUBSCRIPTION regress_testsub |
-| ERROR | PG_QUERY__NODE__NODE_DROP_SUBSCRIPTION_STMT | 5cfc587681a0b292359518c7 | DROP SUBSCRIPTION dummy_sub |
-| ERROR | PG_QUERY__NODE__NODE_DROP_SUBSCRIPTION_STMT | d99fb7591141dcd56764f669 | DROP SUBSCRIPTION regress_testsub4 |
-| ERROR | PG_QUERY__NODE__NODE_DROP_SUBSCRIPTION_STMT | f0c064206ad845bf20daab19 | DROP SUBSCRIPTION IF EXISTS regress_testsub |
 | ERROR | PG_QUERY__NODE__NODE_DROP_TABLE_SPACE_STMT | 019755b2edf9e7be77095743 | -- drop the tablespace so we can re-use the location DROP TABLESPACE regress_tblspacewith |
 | ERROR | PG_QUERY__NODE__NODE_DROP_TABLE_SPACE_STMT | 5e92c937c3e2390c23d3d485 | -- Fail, in use for some partitioned object DROP TABLESPACE regress_tblspace |
 | ERROR | PG_QUERY__NODE__NODE_DROP_TABLE_SPACE_STMT | 8953eca847d23d1b05e63eca | DROP TABLESPACE regress_test_stats_tblspc |
@@ -837,14 +536,12 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 00c7d8ee48aacf49c76595ca | ALTER TABLESPACE regress_tblspace RENAME TO regress_tblspace_renamed |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 043de1fdd68ded7201e68ad0 | alter trigger parenttrig on parent rename to anothertrig |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 0651db681ffb0bce9d58f7aa | -- failed (name conflict) ALTER TEXT SEARCH PARSER alt_ts_prs1 RENAME TO alt_ts_prs3 |
-| ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 19eb46d5ac860c54c67ce51b | ALTER PUBLICATION testpub_default RENAME TO testpub_foo |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 1afb05cbebd7490dfadc7eec | -- failed (not owner) ALTER TEXT SEARCH CONFIGURATION alt_ts_conf1 RENAME TO alt_ts_conf4 |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 1d9bc0c6a92cfdfb680165f8 | ALTER TRIGGER t1 ON pg_description RENAME TO t2 |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 1fe1eac51d7c6a0a52628412 | ALTER TEXT SEARCH CONFIGURATION alt_ts_conf3 RENAME TO alt_ts_conf4 |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 22d44278d244a7138c397638 | ALTER TEXT SEARCH DICTIONARY alt_ts_dict1 RENAME TO alt_ts_dict2 |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 25215f2b8fed42101796b7d1 | ALTER RULE r1 ON pg_description RENAME TO r2 |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 27a9c1b3741e6c8a34b3f628 | ALTER TEXT SEARCH CONFIGURATION alt_ts_conf1 RENAME TO alt_ts_conf2 |
-| ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 2b0c0091193c27385bdb0f36 | -- but we can rename the subscription we just created ALTER SUBSCRIPTION regress_testsub RENAME TO regress_testsub2 |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 3514ac1b2d4a9fad63cfc32d | ALTER RULE InsertRule ON rule_v1 RENAME to NewInsertRule |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 3760b2b52ad1d170aa8e4395 | ALTER TEXT SEARCH PARSER alt_ts_prs1 RENAME TO alt_ts_prs2 |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 3ae2bb20b47fc37b66d64dae | -- failed (name conflict) ALTER TEXT SEARCH DICTIONARY alt_ts_dict1 RENAME TO alt_ts_dict3 |
@@ -853,13 +550,9 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 61d1623aca8818dc62d370e8 | ALTER RULE rules_parted_table_insert ON rules_parted_table RENAME TO rules_parted_table_insert_redirect |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 67acb1c1fad55fd44bb957f3 | alter trigger a on grandparent rename to b |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 6fa0fa03b682aabd81c75532 | -- already exists ALTER RULE "_RETURN" ON rule_v1 RENAME TO abc |
-| ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 7a01cf59f089206aa142fb5f | ALTER SUBSCRIPTION regress_testsub RENAME TO regress_testsub_dummy |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 7d690c1ac2fbc1683a0e2455 | -- doesn't exist ALTER RULE NewInsertRule ON rule_v1 RENAME TO "_RETURN" |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 816f2f86f18fb8226fd6a6e3 | -- failed (name conflict) ALTER TEXT SEARCH CONFIGURATION alt_ts_conf1 RENAME TO alt_ts_conf3 |
-| ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 8c93f6b53470ecd6dea2c771 | ALTER SUBSCRIPTION regress_testsub2 RENAME TO regress_testsub |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 8eafbc49d3804d4381d42bde | -- ONLY not supported alter trigger b on middle rename to c |
-| ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 95f4d639a15d03fbdf017358 | ALTER SUBSCRIPTION regress_testsub RENAME TO regress_testsub_foo |
-| ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | 9664a2dc6ffe09b2a841123c | ALTER PUBLICATION testpub_default RENAME TO testpub_dummy |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | a43b033cfdfeeff2737a09e4 | -- Test RENAME TRIGGER ALTER TRIGGER modified_a ON main_table RENAME TO modified_modified_a |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | ac81ff9cae06f143c819d6dd | -- failed (not owner) ALTER LANGUAGE alt_lang1 RENAME TO alt_lang3 |
 | ERROR | PG_QUERY__NODE__NODE_RENAME_STMT | ae00de0a2a62929987fe4f8d | -- should fail, name collision alter event trigger regress_event_trigger rename to regress_event_trigger2 |
@@ -1028,16 +721,10 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 0160e03ddcd04c17585bb65d | SET LOCAL SESSION AUTHORIZATION DEFAULT |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 1ecabc22845de67696abbcf1 | -- SET SESSION AUTHORIZATION SET SESSION SESSION AUTHORIZATION DEFAULT |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 278202514ab9c9f1d0e03ba6 | SET LOCAL work_mem FROM CURRENT |
-| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 28405a5b75ac01fabec5cf3b | SET LOCAL TIME ZONE 'Australia/Sydney' |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 5f2c699c2e5356a309c452f9 | SET custom.my.qualified.guc = 'foo' |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 663d123df1d48c5423a418e2 | SET work_mem FROM CURRENT |
-| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 6d7cda546bc9e1ce8a44d90f | SET XML OPTION CONTENT |
-| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 763b75d9edeab280716214d2 | -- SET XML OPTION SET XML OPTION DOCUMENT |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | 9a3202425cde5cf0cea2b6ce | SET LOCAL SESSION AUTHORIZATION regress_seq_user |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | a57b18b744c2f48fedc760dd | SET LOCAL SESSION AUTHORIZATION 'regress_stat_set_1' |
-| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | d0c6c1770b30efe94cdf88ff | SET LOCAL TIME ZONE -8 |
-| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | d389de9fe57465b653789229 | SET LOCAL TIME ZONE 10.5 |
-| ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | ef6e0e1253c4a671d4228c3e | SET LOCAL TIME ZONE 'Europe/Paris' |
 | ERROR | PG_QUERY__NODE__NODE_VARIABLE_SET_STMT | efa1b85c4bda6d329cfe770a | SET LOCAL SESSION AUTHORIZATION 'regress_stat_set_2' |
 | ERROR | PG_QUERY__NODE__NODE_VIEW_STMT | 032d167d2c1239e9779571dc | CREATE VIEW pg_stats WITH (security_barrier) AS SELECT nspname AS schemaname, relname AS tablename, attname AS attname, stainherit AS inherited, stanullfrac AS null_frac, stawidth AS avg_width, sta... |
 | ERROR | PG_QUERY__NODE__NODE_VIEW_STMT | 0fc7df93738459f61f6dfb06 | CREATE VIEW my_property_secure WITH (security_barrier) AS SELECT * FROM customer WHERE name = current_user |
@@ -1061,23 +748,14 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_VIEW_STMT | d4818e42a5d4172f5fc06fd6 | CREATE VIEW mysecview6 WITH (invalid_option) -- Error AS SELECT * FROM tbl1 WHERE a < 100 |
 | ERROR | PG_QUERY__NODE__NODE_VIEW_STMT | f21569323e589af7b4cb0786 | CREATE VIEW pg_stats_ext WITH (security_barrier) AS SELECT cn.nspname AS schemaname, c.relname AS tablename, sn.nspname AS statistics_schemaname, s.stxname AS statistics_name, pg_get_userbyid(s.stx... |
 | PARTIAL | PG_QUERY__NODE__NODE_CONSTRAINTS_SET_STMT | 6d2a5e0e363611b7ccf78f79 | set constraints fkpart3.fkey deferred |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 1ab56686d06e40a14ad4a59a | explain (costs off) select * from boolpart where a is false and a is unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 41cc0d34e333e02e1a48db40 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (fruit, key, fruit text_pattern_ops, key) do nothing |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 53a32d2146343a8dc7bb6746 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (lower(fruit) collate "C", key, key) do nothing |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 58fa179e9a230d8ac6d8cd2d | explain (costs off) select * from boolpart where a is not unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 643b487d95136b238cadc447 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (key, fruit text_pattern_ops) do nothing |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 8735fc26c8414bc075c96179 | explain (costs off) select count(*) from date_tbl where f1 not between symmetric '1997-01-01' and '1998-01-01' |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 8af89dee5a893e8b9da8a4a4 | explain (costs off) select * from iboolpart where a is not unknown |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 99dbe7c3e14eda2bea199bc3 | explain (costs off) select count(*) from date_tbl where f1 between symmetric '1997-01-01' and '1998-01-01' |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 9eb62ec475b2ab904fe106a1 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (lower(fruit) collate "C", upper(fruit) text_pattern_ops) do nothing |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 9ff926f627fee5ebe2a66432 | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (lower(fruit) collate "C" text_pattern_ops, key, key) do nothing |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | befb9f08e4f91089837a343a | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (lower(fruit) text_pattern_ops, upper(fruit) collate "C") do nothing |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | d0d86e169a6d9b5bc197cfad | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (key, fruit collate "C") do nothing |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | db7bddbcd9145f73a942effe | explain (costs off) select * from boolpart where a is unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | ddb84921f3cce2d9ec979c6a | explain (costs off) insert into insertconflicttest values(0, 'Crowberry') on conflict (fruit collate "C" text_pattern_ops, key) do nothing |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | ea268aaf64e749043cb2119c | explain (costs off) select * from boolpart where a is true and a is unknown |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | ea65596bba44b1031d549c52 | -- check that all partitions are pruned when faced with conflicting clauses explain (costs off) select * from boolpart where a is not unknown and a is unknown |
-| PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | eb2806616bc69030c7ed07c9 | explain (costs off) select * from iboolpart where a is unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 0e687abaf19d83cc110cc8bf | insert into arr_pk_tbl(pk, f1[1:2]) values (1, '{6,7,8}') on conflict (pk) do update set f1[1] = excluded.f1[1], f1[2] = excluded.f1[2], f1[3] = excluded.f1[3] returning pk, f1 |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 30f6d5a976bb0164926c8799 | insert into arr_pk_tbl(pk, f1[-2147483648:2147483647]) values (2, '{}') |
 | PARTIAL | PG_QUERY__NODE__NODE_INSERT_STMT | 3e97fad4c86f8610ecd5ec00 | INSERT INTO zerocol SELECT RETURNING old.*, new.*, * |
@@ -1095,29 +773,14 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | b8dd085345165ff20d3360dc | LOAD 'test_oat_hooks' |
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | db5139026db1e213ea341752 | LOAD 'test_rls_hooks' |
 | PARTIAL | PG_QUERY__NODE__NODE_LOAD_STMT | df5ab9de4096a79d0a2bcbef | LOAD 'pg_overexplain' |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 001360a939fa1597c9f6780f | SELECT '<>' IS NOT DOCUMENT |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 0e76c8bd28dac6d76713e84b | -- run-time error SELECT U&'\\00E4\\24D1c' IS NORMALIZED AS test_default |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 104eea45322ba7f108a0aa9d | SELECT d, b IS TRUE AS istrue, b IS NOT TRUE AS isnottrue, b IS FALSE AS isfalse, b IS NOT FALSE AS isnotfalse, b IS UNKNOWN AS isunknown, b IS NOT UNKNOWN AS isnotunknown FROM booltbl3 ORDER BY o |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 196f9fdbab9ae36506fecb90 | SELECT collation for ('foo') |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 2442b608284e5dff96ac99c7 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$5$rounds=1400$anotherlongsaltstring') = '$5$rounds=1400$anotherlongsalts$Rx.j8H.h8HjEDGomFU8... |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 328b8f4b93e571f7643e7f0b | SELECT xml '<foo>bar</foo><bar>foo</bar>' IS DOCUMENT |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 3fb88b0d7f7d31696cd92e54 | select count(*) from date_tbl where f1 between symmetric '1997-01-01' and '1998-01-01' |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4414b8358396adc3491bb8e9 | SELECT crypt('a very much longer text to encrypt. This one even stretches over more' 'than one line.', '$6$rounds=1400$anotherlongsaltstring') = '$6$rounds=1400$anotherlongsalts$POfYwTEok97VWcjxIiS... |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 48140e8f3ef39ef8823fddbc | select count(*) from date_tbl where f1 not between symmetric '1997-01-01' and '1998-01-01' |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4c90139ea2e01d191ff2991a | -- unknown type - null SELECT collation for ('foo'::text) |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4ca2942a3b11732fd85012a1 | SELECT xml '<abc/>' IS NOT DOCUMENT |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 5bcc61ccac714b1f3abe0575 | select * from boolpart where a is unknown |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 6946f000a22fb5cfe4fa4333 | SELECT xml '<foo>bar</foo>' IS DOCUMENT |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 73e1c21baaaee18bdb0c59b6 | SELECT num, val, val IS NFC NORMALIZED AS NFC, val IS NFD NORMALIZED AS NFD, val IS NFKC NORMALIZED AS NFKC, val IS NFKD NORMALIZED AS NFKD FROM (VALUES (1, U&'\\00E4bc'), (2, U&'\\0061\\0308bc'), (3,... |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 753f0b17ead43276525e642e | select * from iboolpart where a is not unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 7dbde44928cf6a4091a3c80e | -- non-collatable type - error SELECT collation for ((SELECT b FROM collate_test1 LIMIT 1)) |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 82b4b69a9d000bb0756f9c3e | SELECT U&'\\00E4\\24D1c' IS NFC NORMALIZED AS test_nfc |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 88af22bde7280c5f8a841f2e | SELECT sum(unique1) over (rows between unbounded.x preceding and unbounded.x following), unique1, four FROM tenk1, (values (1)) as unbounded(x) WHERE unique1 < 10 |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 8c7b68d96d6689c2118a5867 | SELECT sum(unique1) over (rows between unbounded(1) preceding and unbounded(1) following), unique1, four FROM tenk1 WHERE unique1 < 10 |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 955088e13b194a4b55241f30 | select * from iboolpart where a is unknown |
 | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | aafa53cced6d62d1c8c07705 | SELECT collation for ((SELECT a FROM collate_test1 LIMIT 1)) |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | acc3666c61ed6d8c539c7f42 | select * from boolpart where a is not unknown |
-| PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | c7981c0f076b7e1b2bde03af | SELECT xml 'abc' IS NOT DOCUMENT |
 | PARTIAL | PG_QUERY__NODE__NODE_UPDATE_STMT | 0772efdab3aa3ab0b9ec8ef5 | UPDATE arrtest SET b[1:1][1:1][1:2] = '{113, 117}', b[1:1][1:2][2:2] = '{142, 147}' WHERE array_dims(b) = '[1:1][1:2][1:2]' |
 | PARTIAL | PG_QUERY__NODE__NODE_UPDATE_STMT | 198ae741c56b06ac99b0f6ce | UPDATE arrtest SET a[1:2] = '{16,25}' WHERE NOT a = '{}'::_int2 |
 | PARTIAL | PG_QUERY__NODE__NODE_UPDATE_STMT | 2d12fbcd7ef7883110abdddb | update arr_pk_tbl set f1[2147483646:2147483647] = array[4,2] where pk = 10 |
@@ -1482,6 +1145,11 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_OP_FAMILY_STMT | f1e2e0de160ce34dc8967f3e | ALTER OPERATOR FAMILY gist_int4_ops USING gist ADD FUNCTION 11 (int4, int4) gbt_int4_sortsupport (internal) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_OP_FAMILY_STMT | f367839f804884c8838a53a5 | ALTER OPERATOR FAMILY gist_text_ops USING gist ADD FUNCTION 12 ("any", "any") gist_translate_cmptype_btree (int) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_OWNER_STMT | a7f92ce851d2676ea4611d77 | alter function whoami() owner to regress_fn_owner |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 02943481957998163dc52eda | -- error: duplicates not allowed in column list ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, a) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 2714a132fa387a16c2935b6e | -- error: virtual generated column "e" can't be in list ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, e) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 52d7259230f9645916abd830 | ALTER PUBLICATION testpub_fortable SET TABLE testpub_tbl1 (id, ctid) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | a1788f53fc8b2cede5b672d7 | ALTER PUBLICATION testpub_ins_trunct ADD TABLE pub_test.testpub_nopk, testpub_tbl1 |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | fc3cb3903bca7dab8f30ea24 | ALTER PUBLICATION testpub_fortable SET TABLE testpub_tbl5 (a, a) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_ROLE_STMT | 3c7baea5f5430361758dbe5a | -- This is borderline unsafe in that an additional login-capable user exists -- during the test run. Under installcheck, a too-permissive pg_hba.conf -- might allow unwanted logins as regress_authe... |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_ROLE_STMT | 3e52aa4163f4f270744ecce7 | ALTER USER regress_passwordcheck_user1 PASSWORD 'v_shrt' |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_ALTER_ROLE_STMT | 8200526bb371229e9cb6a49f | ALTER ROLE regress_passwd9 PASSWORD 'SCRAM-SHA-256$00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000... |
@@ -1977,6 +1645,16 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_POLICY_STMT | 3ff79482b4efef2e4b884db3 | CREATE POLICY p1 ON r1 AS RESTRICTIVE USING (b > 10) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_POLICY_STMT | 4e13ec1d4bb05742be173678 | create policy p1 on rls_t for select to regress_rls_alice using (c = current_setting('rls_test.blah')) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_POLICY_STMT | e9351c233689e14f8a66503d | CREATE POLICY p2 ON r1 AS RESTRICTIVE USING ((SELECT c) < 400) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 03a66b4f338787a1f3cbf6d6 | -- Generated columns in column list, when 'publish_generated_columns'='none' CREATE PUBLICATION pub1 FOR table gencols(a, gen1) WITH (publish_generated_columns = none) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 2897635b6f4de4db02753b47 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 4a88011ed4300ea926b7eba9 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns = stored, publish_generated_columns = none) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 8796caefd4e58608a5a9e5b8 | CREATE PUBLICATION testpub_ins_trunct WITH (publish = insert) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 92cdda89011e57af1205066f | CREATE PUBLICATION testpub8 FOR TABLE testpub_rf_tbl7 WHERE (y > 100) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 9abb37de72b3a7de6e36f807 | CREATE PUBLICATION testpub7 FOR TABLE testpub_rf_tbl6 WHERE (y > 100) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a4a0b8e031456fa3739f07b4 | CREATE PUBLICATION pub1 FOR ALL TABLES WITH (publish_generated_columns = stored) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a5e09d1078d0b1f769deaf71 | -- error - generated column "b" must be published explicitly as it is -- part of the REPLICA IDENTITY index. CREATE PUBLICATION pub_gencol FOR TABLE testpub_gencol |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | b1f39566e0f5f35c1dc739d0 | -- ok - generated column "b" is published explicitly CREATE PUBLICATION pub_gencol FOR TABLE testpub_gencol with (publish_generated_columns = stored) |
+| DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | d7ebfe49ac3aae32cc22d215 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns = foo) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_RANGE_STMT | 360814f99cc93e4eed406af0 | -- error CREATE TYPE gtestdomain1range AS range (subtype = gtestdomain1) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_RANGE_STMT | 9d8478b55cf49b7edef59861 | create type mytype as range (subtype=int4, multirange_type_name=mr_sch.mr_type) |
 | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_CREATE_RANGE_STMT | a2f1deea4490b33d934efdb1 | CREATE TYPE int4_d_range as range (subtype = int4_d) |
@@ -4890,11 +4568,6 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_ALTER_DEFAULT_PRIVILEGES_STMT | 6ae1a6a6468c957427a88589 | -- no ALTER DEFAULT PRIVILEGES GRANT ALL ON LARGE OBJECTS TO regress_priv_user2 |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_EXTENSION_STMT | 6a6f8e7e23dca156c632048e | alter extension test_ext7 update to '2.2bad' |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_EXTENSION_STMT | b714bdf4645f52f39124c30b | -- New functions and views for pg_stat_statements in 1.12 AlTER EXTENSION pg_stat_statements UPDATE TO '1.12' |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 02943481957998163dc52eda | -- error: duplicates not allowed in column list ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, a) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 2714a132fa387a16c2935b6e | -- error: virtual generated column "e" can't be in list ALTER PUBLICATION testpub_fortable ADD TABLE testpub_tbl5 (a, e) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | 52d7259230f9645916abd830 | ALTER PUBLICATION testpub_fortable SET TABLE testpub_tbl1 (id, ctid) |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | a1788f53fc8b2cede5b672d7 | ALTER PUBLICATION testpub_ins_trunct ADD TABLE pub_test.testpub_nopk, testpub_tbl1 |
-| ERROR | PG_QUERY__NODE__NODE_ALTER_PUBLICATION_STMT | fc3cb3903bca7dab8f30ea24 | ALTER PUBLICATION testpub_fortable SET TABLE testpub_tbl5 (a, a) |
 | ERROR | PG_QUERY__NODE__NODE_ALTER_TSCONFIGURATION_STMT | 5ffca48f8e01844fc4f59d1f | ALTER TEXT SEARCH CONFIGURATION evttrig_tscfg DROP MAPPING FOR word |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 1021fb3d0a7c5db4f2f75029 | COPY (UPDATE stats_track_tab SET x = 2 WHERE x = 1 RETURNING x) TO stdout |
 | ERROR | PG_QUERY__NODE__NODE_COPY_STMT | 21a551ddacfd544860681ac8 | COPY ( MERGE INTO sq_target t USING sq_source s ON tid = sid WHEN MATCHED AND tid >= 2 THEN UPDATE SET balance = t.balance + delta WHEN NOT MATCHED THEN INSERT (balance, tid) VALUES (balance + delt... |
@@ -4905,16 +4578,6 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 | ERROR | PG_QUERY__NODE__NODE_CREATE_EXTENSION_STMT | a3c1f91ad698bbcf1c2fb205 | -- Tests with various custom types CREATE EXTENSION test_custom_types |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_EXTENSION_STMT | a93222982285c427b218c7c2 | CREATE EXTENSION refint |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_EXTENSION_STMT | cedc59780c463971860b2d29 | CREATE EXTENSION pg_logicalinspect |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 03a66b4f338787a1f3cbf6d6 | -- Generated columns in column list, when 'publish_generated_columns'='none' CREATE PUBLICATION pub1 FOR table gencols(a, gen1) WITH (publish_generated_columns = none) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 2897635b6f4de4db02753b47 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 4a88011ed4300ea926b7eba9 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns = stored, publish_generated_columns = none) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 8796caefd4e58608a5a9e5b8 | CREATE PUBLICATION testpub_ins_trunct WITH (publish = insert) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 92cdda89011e57af1205066f | CREATE PUBLICATION testpub8 FOR TABLE testpub_rf_tbl7 WHERE (y > 100) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | 9abb37de72b3a7de6e36f807 | CREATE PUBLICATION testpub7 FOR TABLE testpub_rf_tbl6 WHERE (y > 100) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a4a0b8e031456fa3739f07b4 | CREATE PUBLICATION pub1 FOR ALL TABLES WITH (publish_generated_columns = stored) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | a5e09d1078d0b1f769deaf71 | -- error - generated column "b" must be published explicitly as it is -- part of the REPLICA IDENTITY index. CREATE PUBLICATION pub_gencol FOR TABLE testpub_gencol |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | b1f39566e0f5f35c1dc739d0 | -- ok - generated column "b" is published explicitly CREATE PUBLICATION pub_gencol FOR TABLE testpub_gencol with (publish_generated_columns = stored) |
-| ERROR | PG_QUERY__NODE__NODE_CREATE_PUBLICATION_STMT | d7ebfe49ac3aae32cc22d215 | CREATE PUBLICATION testpub_xxx WITH (publish_generated_columns = foo) |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_STMT | e06e6ec92a7d3f86807488e6 | CREATE TEMP TABLE fktable2 (fk int references pktable ENFORCED NOT ENFORCED) |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_TABLE_AS_STMT | 2b8ba84770bdc5cb524e843b | CREATE TEMPORARY TABLE pgss_ctas_2 AS EXECUTE test_prepare_pgss |
 | ERROR | PG_QUERY__NODE__NODE_CREATE_TABLE_AS_STMT | 55880f2e11738903f5001875 | CREATE TEMPORARY TABLE pgss_ctas_4 AS EXECUTE test_prepare_pgss |
@@ -4973,192 +4636,13 @@ libpg_query target: `18-latest` `9ab9951b7021adcc6d25d261d5016ca0b83726b8` (Post
 
 | Previous | Current | Oracle Node | ID | SQL |
 | --- | --- | --- | --- | --- |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 02b5ef6d7c48911df3b1ddeb | DO LANGUAGE plpgsql $$ BEGIN -- this is a SELECT PERFORM 'hello world'::TEXT; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 049801ac86ec45cf7b7edb86 | DO LANGUAGE plpgsql $$ DECLARE my_schema pg_catalog.text := pg_catalog.quote_ident(pg_catalog.current_schema()); old_path pg_catalog.text := pg_catalog.current_setting('search_path'); BEGIN -- for ... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 08be288f282ef69b0f8faa1e | DO $$ warn $_SHARED{init} $$ language plperlu |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 0961b28f93124d936d6fd2d9 | DO $$ DECLARE o int; a int[] := ARRAY[1,2,3,2,3,1,2]; BEGIN o := array_position(a, 2); WHILE o IS NOT NULL LOOP RAISE NOTICE '%', o; o := array_position(a, 2, o + 1); END LOOP; END $$ LANGUAGE plpgsql |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 0cac682a12cc29708e469913 | SHOW transaction_deferrable |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 0d2ab2df708ddfff99e001a0 | DO LANGUAGE plpgsql $$ BEGIN ROLLBACK; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; FOR i IN 0..3 LOOP RAISE INFO 'transaction_isolation = %', current_setting('transaction_isolation'); INSERT I... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 10b37c7f180752175717c873 | DO $$ qx("/nonesuch"); $$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 124c83969dc3db708742dacb | SELECT ARRAY[[1,2],[3,4]] \|\| ARRAY[5,6] AS "{{1,2},{3,4},{5,6}}" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 142879aaf2ade97141dd1403 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COPY copy1 FROM stdin'; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 18e7bdfe22cb1ae5584196ad | SELECT class, aa FROM a_star* x WHERE aa ISNULL |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 1dfddd45b17864e9c109ab3e | select percentile_disc(array[[null,1,0.5],[0.75,0.25,null]]) within group (order by thousand) from tenk1 |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 1e89287784be0bb489d60f97 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 20f0fdb14a4df80572ea7b58 | DO LANGUAGE plperl $$ # this insert will fail during commit: spi_exec_query("INSERT INTO testfk VALUES (0)"); spi_commit(); elog(WARNING, 'should not get here'); $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 21c69acd774ac99411761799 | -- passes with role member of pg_read_all_settings SHOW session_preload_libraries |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 2256833852fc2907c1b14884 | DO LANGUAGE plpgsql $$ BEGIN MERGE INTO target t USING source AS s ON t.tid = s.sid WHEN MATCHED AND t.balance > s.delta THEN UPDATE SET balance = t.balance - s.delta; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 25a1affaa31030310c575146 | DO $do$ use warnings FATAL => qw(void) ; my @y; sort @y; 1; $do$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_UPDATE_STMT | 25c3493c48cbec2eaf1733a1 | -- let attribute a differ (must be done on rtest_t1 - see above) update rtest_t1 set a = a + 10 where b isnull |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 27b6ef8e1eab255381c3aa8e | SELECT pg_typeof(ARRAY[['a','bc'],['def','hijk']]::text[]::varchar[]) AS "character varying[]" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | 2981235bcd8c51c0865fbfab | COPY bool_test FROM STDIN NULL 'null' |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 2c40c98f9d685e0fc642dbc1 | -- expressions SELECT t.f[1][3][1] AS "131", t.f[2][2][1] AS "221" FROM ( SELECT ARRAY[[[111,112],[121,122],[131,132]],[[211,212],[221,122],[231,232]]] AS f ) AS t |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 2c6c8abec93b7542fe3e1845 | SELECT test_slru_page_truncate(0x1234500000020) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 2e0a6db2823f1320800363d5 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COMMIT'; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 309c3d6eb5ed49ffb65d0ba1 | SHOW TIME ZONE |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 311f811fdfed715c181f7539 | DO $do$ use strict; my $name = "foo"; my $ref = $$name; $do$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 322f8be79dabd8a27596cf0b | DO $do$ my $testlog = "/tmp/pgplperl_test.log"; warn "Run test, then examine contents of $testlog (which must already exist)\\n"; return unless -f $testlog; use IO::Handle; # for autoflush open my $... |
-| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | 3248857831e7e2f46e4d9d03 | COPY (SELECT * FROM copy_t ORDER BY a ASC) TO STDOUT WITH DELIMITER ',' |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 337fd15643534939c887a456 | DO $$ BEGIN SELECT plpy_raise_spiexception_override(); EXCEPTION WHEN SQLSTATE 'SILLY' THEN -- NOOP END $$ LANGUAGE plpgsql |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 35d18165dfe127a5be07c581 | select array_length(array[[1,2,3], [4,5,6]], 1) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 399f2307391dd7978b798789 | SELECT ARRAY[[[[[['hello'],['world']]]]]] |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 3f781cb99fd2b23e7ccc7a0c | DO $$ plpy.info('wrong sqlstate', sqlstate='54444A') $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 3f9c2fdcd4f4433183ffb1a1 | select array_length(array[[1,2,3], [4,5,6]], 3) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 3ffb69095e1b8cd7e4da1259 | SELECT * FROM test_type_conversion_array_int4(ARRAY[[1,2,3],[4,5,6]]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 4084edf515782d4568b0c800 | DO LANGUAGE plpgsql $$ BEGIN BEGIN INSERT INTO test1 (a) VALUES (1); ROLLBACK; INSERT INTO test1 (a) VALUES (1/0); ROLLBACK; EXCEPTION WHEN division_by_zero THEN RAISE NOTICE 'caught division_by_ze... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 40b7d3a6ea0c6f2a9c2b43bf | select array_length(array[[1,2,3], [4,5,6]], 0) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 4318a456beea348bb55cd576 | DO LANGUAGE plpython3u $$ for i in range(0, 10): plpy.execute("INSERT INTO test1 (a) VALUES (%d)" % i) if i % 2 == 0: plpy.commit() else: plpy.rollback() $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 44283f06afae43f5513c8c1e | -- -- Similar to the previous test case, but this time it's a backwards scan -- using a < RowCompare. Must use the <= strategy (and not the < strategy). -- explain (costs off) SELECT proname, proar... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 491142a81a2dc774e7a2bf90 | DO LANGUAGE plperl $$ foreach my $i (0..9) { spi_exec_query("INSERT INTO test1 (a) VALUES ($i)"); if ($i % 2 == 0) { spi_commit(); } else { spi_rollback(); } } $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 4a45acee114568e59c834431 | select ARRAY[['a','g','b'],['h','asd','i']]::hstore |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 4bcbb66d20f4edb1a0c14549 | DO $$ warn 42 $$ language plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 4d9c8264bf8bbb9d5d4764be | SHOW is_superuser |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 50c7f44257f58ed5afabb829 | DO LANGUAGE plpgsql $$ BEGIN SAVEPOINT foo; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 52a5e90c318c611438633843 | SELECT * FROM f_star* x WHERE x.c ISNULL |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 544cc5aa10b86450ef553087 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN CALL test_proc6(2, x + 1, y); -- error RAISE INFO 'x = %, y = %', x, y; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 587294f8ac1a48977477763d | select delete('a=>1 , b=>2, c=>3'::hstore, ARRAY[['b'],['c'],['a']]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 5ae6404a272148d9ba5132c7 | select hstore(ARRAY[['a','g'],['b','h'],['asd','i']]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 5dc92664391b4c1b18790aaa | SELECT CAST(ARRAY[[[[[['a','bb','ccc']]]]]] as text[]) as "{{{{{{a,bb,ccc}}}}}}" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 5e18bfe9d1c7767e70db9254 | DO $$ try: plpy.execute("select raise_exception(_message => 'my message', _sqlstate => 'XX987', _hint => 'some hint', _table_name => 'users_tab', _datatype_name => 'user_type')") except Exception a... |
-| PARTIAL | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | 5f685f584deb7838d72c3d65 | INSERT INTO arrtest2 VALUES( ARRAY[[[113,142],[1,147]]], ARRAY[1.1,1.2,1.3]::float8[], ARRAY[1.1,1.2,1.3], ARRAY[[['aaa','aab'],['aba','abb'],['aca','acb']],[['baa','bab'],['bba','bbb'],['bca','bcb... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 609b4f46c153dce6727c258e | SHOW custom.my.qualified.guc |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 618b9374b0caa06bdb8cc481 | DO $$ BEGIN DELETE FROM stats_track_tab; END; $$ LANGUAGE plpgsql |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 642991541d5988ff3a14ce1f | SELECT array_cat(ARRAY[1,2], ARRAY[[3,4],[5,6]]) AS "{{1,2},{3,4},{5,6}}" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6541ce277725390360aa7416 | SHOW special."weird name" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 65b5034f3524c8ac6fa3f6d6 | select hstore(ARRAY[[['a','g'],['b','h'],['asd','i']]]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 67f880e5a1aaa577a90060e6 | SELECT class, c FROM e_star* x WHERE x.c NOTNULL |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 67fbd00460820a9a7034bf06 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) plpy.commit() $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 68e39bcdc6a5f4601324e615 | -- these are to check syntax error reporting DO LANGUAGE plpgsql $$begin return 1; end$$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 6b3e6486097148a5eb3ae267 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) plpy.rollback() $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6b6c8b3bbddfd97dd05a27b4 | SHOW isn.weak |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 6e03c1be2a6c79291a9509f7 | SHOW custom.my_guc |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 6e0c414af464374a0b861865 | DO $$ use blib; $$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 6f6c28262ff12a45c3921d8f | -- operators SELECT a FROM arrtest WHERE b = ARRAY[[[113,142],[1,147]]] |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 70b61d44839c5e2a27d3c92f | select array_length(array[[1,2,3], [4,5,6]], 2) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 7664b2dfd27cba148cf893ef | -- plperl should not be able to affect the process environment DO $$ $ENV{TEST_PLPERL_ENV_FOO} = "shouldfail"; untie %ENV; $ENV{TEST_PLPERL_ENV_FOO} = "testval"; my $penv = spi_exec_query("select u... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 7668c6fd1f07eb10203d61c0 | -- Checks on creating and manipulation of user defined relations in -- pg_catalog. SHOW allow_system_table_mods |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 7677dbfe0654206bcb885a58 | do language plperl $$ elog(NOTICE, ${^TAINT}); $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 792026bf05353e5b3534a81e | SELECT test_slru_page_write(0x1234500000000, 'Test SLRU 64-bit') |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 7cf9ba78b306548cfce55433 | DO LANGUAGE plpgsql $$ BEGIN CREATE TABLE test3 (y int UNIQUE DEFERRABLE INITIALLY DEFERRED); COMMIT; INSERT INTO test3 (y) VALUES (1); COMMIT; INSERT INTO test3 (y) VALUES (1); INSERT INTO test3 (... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 7eb47503f7492e1feffd7fcf | SELECT array_positions(ARRAY[[1,2],[3,4]], 4) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DELETE_STMT | 7fb55a2b470fca526d957f3f | delete from rtest_v1 where b isnull |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 7fbc088cf6dbad577bb27e9b | DO LANGUAGE plpgsql $$ BEGIN COPY copy1 FROM stdin; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 83257a08aad00d0c99c10854 | select foreach_test(ARRAY[[(10,20),(40,69)],[(35,78),(88,76)]]::xy_tuple[]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 84132d3ceac5de362724f74c | DO LANGUAGE plpgsql $$ BEGIN SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 8512b7b7dcb92edda55a8ee2 | DO $$ $a = 'This is a test'; elog(NOTICE, $a); $$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8618bef730061e5f2c737f12 | SELECT test_slru_page_exists(0x1234500000000) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8697836859f3dc22510b33d2 | select foreach_test(ARRAY[[[1,2]],[[3,4]]]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8701a0dc20bdf7ba812236df | select hstore(ARRAY[['a','g','b'],['h','asd','i']]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 8710801f6ea4051d1d7264d2 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN CALL test_proc6(2, x, y); RAISE INFO 'x = %, y = %', x, y; CALL test_proc6(2, c => y, b => x); RAISE INFO 'x = %, y = %', x, y; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 873421d41b5290d8cd3bf90c | select * from rtest_v1 where b isnull |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 88124b05b6d3c05a4ce06e54 | DO $$ try: plpy.error(message = 'my message', sqlstate = 'XX987', hint = 'some hint', table_name = 'users_tab', datatype_name = 'user_type') except Exception as e: plpy.info('sqlstate: %s, hint: %s... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 8a2a06f6ce026603b69d5cad | SHOW transaction_read_only |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 8ad9e985801ef9da006e3c15 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (%s)" % row['x']) if row['x'] % 2 == 0: plpy.commit() else: plpy.rollb... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 8ce1fd0ae9818ebf6b00610b | DO LANGUAGE plpgsql $$ BEGIN COMMIT; END $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8d87936ad471a0c232018b48 | SELECT * FROM test_type_conversion_array_timestamp(ARRAY[[['2016-09-21 15:34:24.078792-04','2016-10-22 11:34:24.078795-04',NULL], [NULL,'2016-10-21 11:34:25.078792-04','2016-10-21 11:34:24.098792-0... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 8f57590d909393200501cff4 | select armor('', array[['']], array['foo']) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 902d3161e38353cf81224620 | DO LANGUAGE plpgsql $$ DECLARE x int := 3; y int := 4; BEGIN FOR i IN 1..5 LOOP CALL test_proc6(i, x, y); RAISE INFO 'x = %, y = %', x, y; END LOOP; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 921b621eba6635f6646a4b21 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 926d74b1e8a5ec56942e48bd | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN UPDATE test2 SET x = x * 2 RETURNING x LOOP INSERT INTO test1 (a) VALUES (r.x); ROLLBACK; END LOOP; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 958d01eb1fba5af44e4346e0 | DO $$ open my $fh, "</nonesuch"; $$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 971f16c75af88b76ccb1715b | SELECT array_sort(ARRAY[[2,4],[2,1],[6,5]]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 98a6db81538e2cbd127226cb | SELECT test_slru_page_delete(0x1234500000030) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 98d1f69ac062f1a3ac4f083f | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); COMMIT; END LOOP; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 9b1c426dfbdcbaf51b4e57b6 | -- all partitions pruned explain (costs off) select * from rparted_by_int2 where a > 100_000_000_000_000 |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | 9bc2d9d68ee109155e89db32 | -- None of the above should have created a placeholder GUC for none.such. SHOW none.such |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 9bdcf352eb002ddcb537e16b | SELECT ARRAY[[['hello','world']]] \|\| ARRAY[[['happy','birthday']]] AS "ARRAY" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 9c4d3622c89385831388bb96 | SELECT test_slru_page_sync(0x1234500000030) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | 9c592518d7e3dd8c18b69eb7 | select plperl_sum_array(ARRAY[[[[[[1,2],[3,4]],[[5,6],[7,8]]],[[[9,10],[11,12]], [[13,14],[15,16]]]], [[[[17,18],[19,20]],[[21,22],[23,24]]],[[[25,26],[27,28]],[[29,30],[31,32]]]]], [[[[[1,2],[3,4]... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | 9fb3e43474950911ae7b54d9 | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT a FROM test1 FOR UPDATE LOOP UPDATE test1 SET b = b \|\| ' ' \|\| b WHERE a = r.a; COMMIT; END LOOP; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | a0492fe84ebf3169df533b19 | SELECT test_slru_page_exists(0x1234500000030) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | a059554b77fac4e3915bf574 | select * from unnest2(array[[1,2,3],[4,5,6]]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a45e57b054a649b6e81996a1 | SHOW DateStyle |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | a4cf94af83e1fdb33bc49f4c | DO LANGUAGE plpython3u $$ # this insert will fail during commit: plpy.execute("INSERT INTO testfk VALUES (0)") plpy.commit() plpy.warning('should not get here') $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a5729e4f395b2886956a01bc | SHOW plpgsql.extra_foo_warnings |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | a577b367a46483d93453aaf9 | SHOW vacuum_cost_delay |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | a83b390a6cd79d36de5bb959 | SELECT array_position(ARRAY[[1,2],[3,4]], 3) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | a9f19d05e1f0812ad4c2e6ad | select armor('', array['foo'], array[['']]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | abb1e021365b61899ce8d1e4 | DO LANGUAGE plpgsql $$ BEGIN PERFORM 1; RAISE INFO '%', current_setting('transaction_isolation'); COMMIT; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; PERFORM 1; RAISE INFO '%', current_setting... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | aee4429c13d4a0f98391c91a | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); IF r.x % 2 = 0 THEN COMMIT; ELSE ROLLBACK; END IF; END LOOP; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | af14068f885fb027cf1c1f56 | COPY bitwise_test FROM STDIN NULL 'null' |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | b2acdf3245205205eef95ec7 | SELECT * FROM test_type_conversion_array_int4(ARRAY[[[1,2,NULL],[NULL,5,6]],[[NULL,8,9],[10,11,12]]]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b385f2e4be3037daa14412ad | DO LANGUAGE plpgsql $$ BEGIN ROLLBACK; CALL transaction_test9(); END $$ |
-| ERROR | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | b52f0ce5a44e02c0373dc963 | COPY copy_rel_to TO STDOUT WITH DELIMITER ',' |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b575a13c9dc201e1a11fe473 | DO $$ plpy.info('other types', detail=(10, 20)) $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b58b4adcdbfe8c991c7ada1c | DO LANGUAGE plpgsql $$ DECLARE x constant int := 3; y int := 4; BEGIN CALL test_proc6(2, x, y); -- error because x is constant END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b5da38d64de468721291fd47 | SHOW plperl.on_plperl_init |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b655f730931785625c9021c3 | DO LANGUAGE plpgsql $$ BEGIN FOR i IN 0..9 LOOP INSERT INTO test1 (a) VALUES (i); IF i % 2 = 0 THEN COMMIT; ELSE ROLLBACK; END IF; END LOOP; END $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | b69358dfef211a983124d290 | SELECT test_slru_page_exists(0x1234500000020) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b6a7b95e1d83b1bc774ceed0 | -- -- Test cumulative stats system -- -- Must be run after tenk2 has been created (by create_table), -- populated (by create_misc) and indexed (by create_index). -- -- conditio sine qua non SHOW tr... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b7136056163e7facc911cb94 | -- Make sure that the local settings have retained their values in spite -- of shenanigans on the connection. SHOW datestyle |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | b738855d8be91c790fe9a5de | SHOW transaction_isolation |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | b855a93612397f7600f9357b | -- COPY TO/FROM not authorized from client. DO LANGUAGE plpgsql $$ BEGIN COPY copy1 TO stdout; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | b8faa3917a3a457f5bb007e9 | select array_fill(1, array[[1,2],[3,4]]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_EXPLAIN_STMT | b9dc1147343f842033bb8e46 | explain (costs off) select * from lparted_by_int2 where a = 100_000_000_000_000 |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | bc0bcf3eb1b79099513f7710 | SELECT test_slru_page_readonly(0x1234500000020) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | bebc271924f77afe9def6ace | DO $$ basket = ['apple', 'orange', 'apple', 'pear', 'orange', 'banana'] plpy.info('other types', detail=basket) $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1428b3b3b5c5256419b6e84 | SELECT array_cat(ARRAY[[3,4],[5,6]], ARRAY[1,2]) AS "{{3,4},{5,6},{1,2}}" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1850a2d38c3fca98271de6a | SELECT proname, proargtypes, pronamespace FROM pg_proc WHERE (proname, pronamespace) < ('abs', 1_000_000) ORDER BY proname DESC, proargtypes DESC, pronamespace DESC LIMIT 1 |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c1bc7d964065fa6cc8fc4dea | select heap_force_kill('htab2'::regclass, ARRAY[['(0, 2)']]::tid[]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | c2b9fafe9f1b8c51e1cfbc80 | DO LANGUAGE plperl $$ # this insert will fail during commit: spi_exec_query("INSERT INTO testfk VALUES (0)"); eval { spi_commit(); }; if ($@) { elog(INFO, $@); } # these inserts should work: spi_ex... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | c72a304e3282b176c8411822 | SELECT count(test_slru_page_write(a, 'Test SLRU 64-bit')) FROM generate_series(0x1234500000001, 0x1234500000030, 1) as a |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | c95e425ee244ce1d4446f549 | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (12/(r.x-2)); COMMIT; END LOOP; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | c9abc089f9cbaff6b12fcaf4 | DO LANGUAGE plpython3u $$ # this insert will fail during commit: plpy.execute("INSERT INTO testfk VALUES (0)") try: plpy.commit() except Exception as e: plpy.info('sqlstate: %s' % (e.sqlstate)) # t... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | c9e8af7ad004155146b8955b | SHOW search_path |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | caf416b285569e09f2bc39cf | SELECT * FROM test_type_conversion_array_int8(ARRAY[[[1,2,NULL],[NULL,5,6]],[[NULL,8,9],[10,11,12]]]::int8[]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | cb6de80afd24796f97ee6add | SHOW intervalstyle |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | cc2fd50309421bf428d2c7e6 | select ARRAY[['a','g'],['b','h'],['asd','i']]::hstore |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | cdd78a1079eec9bd1c5d1820 | SELECT test_slru_page_read(0x1234500000000) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | ce4a58bc619730a331fd5ee1 | SELECT test_slru_page_read(0x1234500000020, true) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | d249bd612d39655574258969 | DO $$ system("/nonesuch"); $$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | d62cf5861378a25986f295cf | select ARRAY[[['a','g'],['b','h'],['asd','i']]]::hstore |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | d8ad203e9ec97e01fc65a5ad | DO LANGUAGE plpgsql $$ BEGIN BEGIN INSERT INTO test1 (a) VALUES (1); COMMIT; INSERT INTO test1 (a) VALUES (1/0); COMMIT; EXCEPTION WHEN division_by_zero THEN RAISE NOTICE 'caught division_by_zero';... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | da0953de0f290c0c5ff878f3 | select 'a=>1 , b=>2, c=>3'::hstore - ARRAY[['b'],['c'],['a']] |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | dae052cb9e855690b975e4eb | DO LANGUAGE plpgsql $$ BEGIN FOR i IN 1..10 LOOP BEGIN INSERT INTO test1 VALUES (i, 'good'); INSERT INTO test1 VALUES (i/0, 'bad'); EXCEPTION WHEN division_by_zero THEN INSERT INTO test1 VALUES (i,... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | db10781f7b07b9146a0de4c6 | DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'COPY copy1 TO stdout'; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | db452239909bdc3706c0f824 | SELECT test_slru_page_readonly(0x1234500000001) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | db9d43a98785ce478b5e9cc7 | DO LANGUAGE plpython3u $$ s = plpy.subtransaction() s.enter() plpy.commit() $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | df48f7567739acc6f1cd7cbd | SHOW TimeZone |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | df5a18074c56b6c48a248b0c | DO $$ raise Exception("error test") $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | df747bfe7f4fb9af0dd07cf4 | DO $$ eval q{chdir '.';}; warn "Caught: $@"; $$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | e0e973001836ffea0a90d95f | SHOW custom."bad-guc" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e13c067370a87d0502f385b3 | DO $$ BEGIN SELECT plpy_raise_spiexception(); EXCEPTION WHEN division_by_zero THEN -- NOOP END $$ LANGUAGE plpgsql |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e2104596ec7a4f00b6a296cd | DO $$ plpy.info('first message', 'second message', message='third message') $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e33ca3a36fe6c75593326760 | DO $$ plpy.info('unsupported argument', blabla='fooboo') $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_COPY_STMT | e578d1a5ddc7e105a5192fb3 | copy copytest3 from stdin csv header |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | e5cb740a5fb0dd7a06b48b9b | select foreach_test(ARRAY[[1,2],[3,4]]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e5d31a49eaf98a6d99e0b1e8 | DO $$ plpy.notice("This is plpython3u.") $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | e6e93483e876328ed351cdbe | SELECT * FROM test_type_conversion_array_date(ARRAY[[['2016-09-21','2016-09-22',NULL],[NULL,'2016-10-21','2016-10-22']], [[NULL,'2016-11-21','2016-10-21'],['2015-09-21','2015-09-22','2014-09-21']]]... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e9258cef45b69fac055551ba | -- We have to update aggregates the hard way for lack of ALTER support DO LANGUAGE plpgsql $$ DECLARE my_schema pg_catalog.text := pg_catalog.quote_ident(pg_catalog.current_schema()); old_path pg_c... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | e964eccb7d846c0cb6040a30 | -- -- Verify correct calculation of checksums -- -- Postgres' checksum algorithm produces different answers on little-endian -- and big-endian machines. The results of this test also vary depending... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | e9ecdaf5dfcbe6ac445e4808 | DO LANGUAGE plpgsql $$ DECLARE l_cur CURSOR FOR SELECT a FROM test1 ORDER BY 1 FOR UPDATE; BEGIN FOR r IN l_cur LOOP UPDATE test1 SET b = b \|\| ' ' \|\| b WHERE a = r.a; COMMIT; END LOOP; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | ec343b0df06a88962e94950a | DO $$ warn do "/dev/null"; $$ LANGUAGE plperl |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | f4349a420bac357b8fe785d4 | DO LANGUAGE plpgsql $$ declare c test1 := row(42, 'hello'); r bool; begin for i in 1..3 loop r := c is not null; raise notice 'r = %', r; commit; end loop; for i in 1..3 loop r := c is null; raise ... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | f5afc9a47e0d13da866d0220 | DO LANGUAGE plpython3u $$ for row in plpy.cursor("SELECT * FROM test2 ORDER BY x"): plpy.execute("INSERT INTO test1 (a) VALUES (12/(%s-2))" % row['x']) plpy.commit() $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | f61b7649d6bd0509c4128f1a | DO $$ import time; from datetime import date plpy.info('other types', detail=date(2016, 2, 26)) $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | f763efeb4f903a755e440bb7 | DO $$ plpy.info('first message', message='second message') $$ LANGUAGE plpython3u |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | f83f7887c4a67039ccecf1e9 | select 'aa=>1, c=>3, b=>2, d=>4'::hstore -> ARRAY[['b','d'],['aa','c']] |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | fa68a1184dbc662c9febf9cb | DO LANGUAGE plpgsql $$ DECLARE r RECORD; BEGIN FOR r IN SELECT * FROM test2 ORDER BY x LOOP INSERT INTO test1 (a) VALUES (r.x); ROLLBACK; END LOOP; END; $$ |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | fadd5c83de9605fea9e56bd6 | SELECT ARRAY[['a','bc'],['def','hijk']]::text[]::varchar[] AS "{{a,bc},{def,hijk}}" |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_SELECT_STMT | fb39079244ed9893a307016e | SELECT * FROM test_type_conversion_array_text(ARRAY[['foo', 'bar'],['foo2', 'bar2']]) |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | fd7ec82595a9669adc6b7b87 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (" . $row->{x} . ")")... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_DO_STMT | fe06e27a75fc6c02ecc04ad2 | DO LANGUAGE plperl $$ my $sth = spi_query("SELECT * FROM test2 ORDER BY x"); my $row; while (defined($row = spi_fetchrow($sth))) { spi_exec_query("INSERT INTO test1 (a) VALUES (12/(" . $row->{x} . ... |
-| TRAILING_INPUT | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_VARIABLE_SHOW_STMT | fe9c493278ec4c922fcda8f5 | -- -- Commit Timestamp -- SHOW track_commit_timestamp |
-| PARTIAL | DEEP_SUPPORTED | PG_QUERY__NODE__NODE_INSERT_STMT | fff040341e4a1456c3de7ef8 | INSERT INTO onek_with_null(unique1, unique2) VALUES (NULL, -1), (NULL, 2_147_483_647), (NULL, NULL), (100, NULL), (500, NULL) |
+| - | - | - | - | - |
 
 ## Regressed Baseline Transitions
 
 | Previous | Current | Oracle Node | ID | SQL |
 | --- | --- | --- | --- | --- |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 001360a939fa1597c9f6780f | SELECT '<>' IS NOT DOCUMENT |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 328b8f4b93e571f7643e7f0b | SELECT xml '<foo>bar</foo><bar>foo</bar>' IS DOCUMENT |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 3fb88b0d7f7d31696cd92e54 | select count(*) from date_tbl where f1 between symmetric '1997-01-01' and '1998-01-01' |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 48140e8f3ef39ef8823fddbc | select count(*) from date_tbl where f1 not between symmetric '1997-01-01' and '1998-01-01' |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 4ca2942a3b11732fd85012a1 | SELECT xml '<abc/>' IS NOT DOCUMENT |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | 6946f000a22fb5cfe4fa4333 | SELECT xml '<foo>bar</foo>' IS DOCUMENT |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 8735fc26c8414bc075c96179 | explain (costs off) select count(*) from date_tbl where f1 not between symmetric '1997-01-01' and '1998-01-01' |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_EXPLAIN_STMT | 99dbe7c3e14eda2bea199bc3 | explain (costs off) select count(*) from date_tbl where f1 between symmetric '1997-01-01' and '1998-01-01' |
-| DEEP_SUPPORTED | PARTIAL | PG_QUERY__NODE__NODE_SELECT_STMT | c7981c0f076b7e1b2bde03af | SELECT xml 'abc' IS NOT DOCUMENT |
+| - | - | - | - | - |
 
 ## Structural Feature Witness Links
 

@@ -392,8 +392,16 @@ public:
                     *mysql_simple_expression = false;
             }
             if constexpr (D == Dialect::PostgreSQL) {
+                // IS [NOT] DISTINCT FROM ends in an operand, so, unlike the
+                // postfix IS tests, it does not chain with a following IS.
+                // So does a BETWEEN or LIKE-family predicate with the
+                // predicates of its level (BETWEEN, IN, LIKE, ILIKE, SIMILAR
+                // TO and their NOT forms); IN ends in a parenthesis and chains.
                 if ((prec == Precedence::PG_COMPARISON && previous == Precedence::PG_COMPARISON) ||
-                    (next.type == TokenType::TK_BETWEEN && previous_type == TokenType::TK_BETWEEN))
+                    (next.type == TokenType::TK_BETWEEN && previous_type == TokenType::TK_BETWEEN) ||
+                    (prec == Precedence::PG_IS && previous == Precedence::PG_IS && pg_is_distinct(left)) ||
+                    (prec == Precedence::PG_PREDICATE && previous == Precedence::PG_PREDICATE &&
+                     pg_predicate_ends_in_operand(left)))
                     return syntax_error();
             }
             const auto left_precedence = previous;
@@ -1383,6 +1391,10 @@ private:
                     static_cast<uint32_t>(close.source.ptr + close.source.len - function_source.ptr)});
             }
             if constexpr (D == Dialect::PostgreSQL) {
+                // SUBSTRING(a, b) is a production of its own, not a function
+                // application: it takes none of WITHIN GROUP, FILTER, a null
+                // treatment or OVER. What follows is left to the caller.
+                if (!qualified_function && keyword(name_token, "SUBSTRING")) return func;
                 if (keyword(tok_.peek(), "WITHIN")) {
                     if (func->flags & FLAG_FUNCTION_DISTINCT) return syntax_error();
                     for (auto* child = func->first_child; child; child = child->next_sibling)
@@ -1415,6 +1427,31 @@ private:
                     filter->add_child(func);
                     filter->add_child(predicate);
                     func = filter;
+                }
+                // { IGNORE | RESPECT } NULLS (PostgreSQL 19), before OVER. The
+                // server decides with the same lookahead: NULLS followed by
+                // FIRST or LAST belongs to a sort order, and IGNORE or RESPECT
+                // is then a name for the caller (an operator class after an
+                // index key, `f(a) ignore NULLS FIRST`), as it is when no
+                // NULLS follows.
+                const bool ignore_nulls = keyword(tok_.peek(), "IGNORE");
+                bool null_treatment = false;
+                if (ignore_nulls || keyword(tok_.peek(), "RESPECT")) {
+                    auto lookahead = tok_;
+                    lookahead.skip();
+                    if (keyword(lookahead.peek(), "NULLS")) {
+                        lookahead.skip();
+                        null_treatment = !keyword(lookahead.peek(), "FIRST") && !keyword(lookahead.peek(), "LAST");
+                    }
+                }
+                if (null_treatment) {
+                    tok_.skip();
+                    tok_.skip();
+                    AstNode* treatment = make_node(arena_, NodeType::NODE_PG_NULL_TREATMENT,
+                        ignore_nulls ? StringRef{"IGNORE NULLS", 12} : StringRef{"RESPECT NULLS", 13});
+                    if (!treatment) return syntax_error();
+                    treatment->add_child(func);
+                    func = treatment;
                 }
             }
             // Check for OVER clause (window function)
@@ -1983,6 +2020,14 @@ private:
                         node->add_child(right);
                         return node;
                     }
+                    if (const char* predicate = pg_is_predicate(is_not)) {
+                        if (left->type == NodeType::NODE_ASTERISK) return syntax_error();
+                        AstNode* node = make_node(arena_, NodeType::NODE_PG_IS_PREDICATE,
+                            StringRef{predicate, static_cast<uint32_t>(std::strlen(predicate))});
+                        if (!node) return syntax_error();
+                        node->add_child(left);
+                        return node;
+                    }
                 }
                 if (tok_.peek().type == TokenType::TK_NULL) {
                     tok_.skip();
@@ -2198,13 +2243,81 @@ private:
         return node;
     }
 
+    static bool pg_is_distinct(const AstNode* node) {
+        return node && node->type == NodeType::NODE_BINARY_OP &&
+            (node->value().equals_ci("IS DISTINCT FROM", 16) || node->value().equals_ci("IS NOT DISTINCT FROM", 20));
+    }
+
+    // A [NOT] BETWEEN predicate, or a [NOT] LIKE / ILIKE / SIMILAR TO
+    // predicate whose pattern is no quantified operand: grammar rules that end
+    // in an expression.
+    static bool pg_predicate_ends_in_operand(const AstNode* node) {
+        if (node && node->type == NodeType::NODE_UNARY_OP && node->value().equals_ci("NOT", 3))
+            node = node->first_child;
+        if (!node) return false;
+        if (node->type == NodeType::NODE_BETWEEN || node->type == NodeType::NODE_PG_BETWEEN) return true;
+        if (node->type != NodeType::NODE_PG_PATTERN_PREDICATE &&
+            !(node->type == NodeType::NODE_BINARY_OP && node->value().equals_ci("LIKE", 4))) return false;
+        const AstNode* pattern = node->first_child ? node->first_child->next_sibling : nullptr;
+        return pattern && pattern->type != NodeType::NODE_PG_QUANTIFIED_OPERAND;
+    }
+
+    // The keyword after IS [NOT] of a PostgreSQL predicate with one operand,
+    // consumed; null when the next tokens are none of them. The value is the
+    // predicate's canonical spelling.
+    const char* pg_is_predicate(bool negated) {
+        if (keyword(tok_.peek(), "UNKNOWN")) {
+            tok_.skip(); return negated ? "IS NOT UNKNOWN" : "IS UNKNOWN";
+        }
+        if (keyword(tok_.peek(), "DOCUMENT")) {
+            tok_.skip(); return negated ? "IS NOT DOCUMENT" : "IS DOCUMENT";
+        }
+        if (keyword(tok_.peek(), "NORMALIZED")) {
+            tok_.skip(); return negated ? "IS NOT NORMALIZED" : "IS NORMALIZED";
+        }
+        // IS [NOT] { NFC | NFD | NFKC | NFKD } NORMALIZED
+        static constexpr const char* forms[][3] = {
+            {"NFC", "IS NFC NORMALIZED", "IS NOT NFC NORMALIZED"},
+            {"NFD", "IS NFD NORMALIZED", "IS NOT NFD NORMALIZED"},
+            {"NFKC", "IS NFKC NORMALIZED", "IS NOT NFKC NORMALIZED"},
+            {"NFKD", "IS NFKD NORMALIZED", "IS NOT NFKD NORMALIZED"},
+        };
+        for (const auto& form : forms) {
+            if (!keyword(tok_.peek(), form[0])) continue;
+            auto lookahead = tok_; lookahead.skip();
+            if (!keyword(lookahead.peek(), "NORMALIZED")) return nullptr;
+            tok_.skip(); tok_.skip();
+            return form[negated ? 2 : 1];
+        }
+        return nullptr;
+    }
+
     // BETWEEN low AND high
     AstNode* parse_between(AstNode* left) {
         AstNode* node = make_node(arena_, NodeType::NODE_BETWEEN);
         if (!node) return syntax_error();
+        if constexpr (D == Dialect::PostgreSQL) {
+            // BETWEEN { SYMMETRIC | ASYMMETRIC }: a node of its own, the
+            // keyword as its value.
+            const bool symmetric = keyword(tok_.peek(), "SYMMETRIC");
+            if (symmetric || keyword(tok_.peek(), "ASYMMETRIC")) {
+                tok_.skip();
+                node->type = NodeType::NODE_PG_BETWEEN;
+                node->set_value(symmetric ? StringRef{"SYMMETRIC", 9} : StringRef{"ASYMMETRIC", 10});
+            }
+        }
         node->add_child(left);
         // x BETWEEN low AND high: both bounds and the AND are required.
-        AstNode* low = parse(Precedence::COMPARISON);
+        AstNode* low = nullptr;
+        if constexpr (D == Dialect::PostgreSQL) {
+            // The lower bound is a restricted expression (b_expr): it takes
+            // comparisons and IS [NOT] DISTINCT FROM / DOCUMENT, but no NOT,
+            // COLLATE, AT TIME ZONE or other predicate without parentheses.
+            low = parse_json_xml_restricted();
+            if (low && !restricted_scalar(low)) return syntax_error();
+        } else {
+            low = parse(Precedence::COMPARISON);
+        }
         if (!low || tok_.peek().type != TokenType::TK_AND) return syntax_error();
         node->add_child(low);
         tok_.skip();
@@ -2290,6 +2403,9 @@ private:
     static bool restricted_scalar(const AstNode* root) {
         return root && walk_subtree(root, [](const AstNode* expression, const AstNode*) {
             if (expression->type == NodeType::NODE_ASTERISK) return WalkStep::Stop;
+            // PostgreSQL: a quantified comparison (`= ANY (...)`) is no restricted expression.
+            if (D == Dialect::PostgreSQL && expression->type == NodeType::NODE_PG_QUANTIFIED_OPERAND)
+                return WalkStep::Stop;
             if (expression->type == NodeType::NODE_UNARY_OP && expression->value().equals_ci("NOT", 3)) return WalkStep::Stop;
             return expression->type == NodeType::NODE_UNARY_OP || expression->type == NodeType::NODE_BINARY_OP
                 ? WalkStep::Into : WalkStep::Over;
@@ -2666,6 +2782,14 @@ private:
 
     // Handle postfix operators: ::type, .field, [index]
     AstNode* parse_postfix(AstNode* expr) {
+        // A subscript or a type modifier is a full expression, whatever
+        // restriction applies to the operator chain around it.
+        struct Unrestricted {
+            bool& flag;
+            const bool saved;
+            explicit Unrestricted(bool& f) : flag(f), saved(f) { flag = false; }
+            ~Unrestricted() { flag = saved; }
+        } unrestricted(json_xml_restricted_);
         ParseChainDepth<D> chain(tok_);
         while (true) {
             Token t = tok_.peek();
@@ -2758,6 +2882,7 @@ private:
             case NodeType::NODE_LITERAL_BIT: case NodeType::NODE_LITERAL_HEX:
             case NodeType::NODE_LITERAL_NULL: case NodeType::NODE_ASTERISK:
             case NodeType::NODE_WINDOW_FUNCTION: case NodeType::NODE_AGGREGATE_FILTER:
+            case NodeType::NODE_PG_NULL_TREATMENT:
                 return false;
             default:
                 return true;

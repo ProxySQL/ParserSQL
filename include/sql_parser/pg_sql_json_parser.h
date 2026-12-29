@@ -110,6 +110,8 @@ private:
             case NodeType::NODE_IS_NOT_NULL:
             case NodeType::NODE_IN_LIST:
             case NodeType::NODE_BETWEEN:
+            case NodeType::NODE_PG_BETWEEN:
+            case NodeType::NODE_PG_IS_PREDICATE:
             case NodeType::NODE_BINARY_OP:
             case NodeType::NODE_UNARY_OP:
             case NodeType::NODE_PG_TIME_ZONE: return false;

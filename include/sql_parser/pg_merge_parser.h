@@ -50,7 +50,7 @@ public:
                 if (!take(")")) return error();
                 conflict->add_child(cols);
                 if (is("WHERE")) {
-                    AstNode* predicate = where();
+                    AstNode* predicate = where(false);
                     if (!predicate) return error();
                     conflict->add_child(predicate);
                 }
@@ -79,7 +79,33 @@ public:
                     c = next;
                 }
                 if (is("WHERE")) {
-                    AstNode* predicate = where();
+                    AstNode* predicate = where(false);
+                    if (!predicate) return error();
+                    action->add_child(predicate);
+                }
+            } else if (take("SELECT")) {
+                // DO SELECT [ FOR { UPDATE | NO KEY UPDATE | SHARE | KEY SHARE } ]
+                // [ WHERE condition ] (PostgreSQL 19): the conflicting row is
+                // returned, optionally locked. The strength alone: no OF,
+                // NOWAIT or SKIP LOCKED.
+                action->set_value(ref("SELECT"));
+                if (take("FOR")) {
+                    const char* strength = nullptr;
+                    if (take("UPDATE")) strength = "UPDATE";
+                    else if (take("SHARE")) strength = "SHARE";
+                    else if (take("NO")) {
+                        if (!take("KEY") || !take("UPDATE")) return error();
+                        strength = "NO KEY UPDATE";
+                    } else if (take("KEY")) {
+                        if (!take("SHARE")) return error();
+                        strength = "KEY SHARE";
+                    } else return error();
+                    AstNode* lock = node(NodeType::NODE_PG_ROW_LOCK, strength);
+                    if (!lock) return error();
+                    action->add_child(lock);
+                }
+                if (is("WHERE")) {
+                    AstNode* predicate = where(false);
                     if (!predicate) return error();
                     action->add_child(predicate);
                 }
@@ -410,10 +436,13 @@ private:
         }
         return true;
     }
-    AstNode* where() {
+    // WHERE condition, or, for UPDATE and DELETE (`cursor`), WHERE CURRENT OF
+    // name. The WHERE clauses of ON CONFLICT take a condition only.
+    AstNode* where(bool cursor = true) {
         if (!take("WHERE")) return error();
         AstNode* predicate = nullptr;
-        if (take("CURRENT")) {
+        if (cursor && is("CURRENT") && current_of()) {
+            tok_.skip();
             if (!take("OF")) return error();
             AstNode* name = identifier();
             if (!name) return error();
@@ -424,6 +453,12 @@ private:
         if (!result) return error();
         result->add_child(predicate);
         return result;
+    }
+    // CURRENT followed by OF: a column named `current` is a condition.
+    bool current_of() const {
+        Tok lookahead = tok_;
+        lookahead.skip();
+        return Expr::keyword(lookahead.peek(), "OF");
     }
     bool returning(AstNode* root) {
         if (!take("RETURNING")) return true;

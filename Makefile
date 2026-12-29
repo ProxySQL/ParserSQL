@@ -104,6 +104,7 @@ TEST_SRCS = $(TEST_DIR)/test_main.cpp \
             $(TEST_DIR)/test_pg_utilities.cpp \
             $(TEST_DIR)/test_parse_all.cpp \
             $(TEST_DIR)/test_pg_accept_reject.cpp \
+            $(TEST_DIR)/test_pg19_grammar.cpp \
             $(TEST_DIR)/test_ast_utilities.cpp \
             $(TEST_DIR)/test_canonicalization.cpp \
             $(TEST_DIR)/test_digest.cpp \

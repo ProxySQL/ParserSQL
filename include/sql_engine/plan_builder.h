@@ -128,6 +128,9 @@ private:
             case NodeType::NODE_PG_POSITION:
             case NodeType::NODE_PG_OVERLAY:
             case NodeType::NODE_PG_JSON_PREDICATE:
+            case NodeType::NODE_PG_NULL_TREATMENT:
+            case NodeType::NODE_PG_BETWEEN:
+            case NodeType::NODE_PG_IS_PREDICATE:
                 return true;
             // PG_CONT_QUERY_GUARD
             case NodeType::NODE_PG_EXPLAIN_OPTION:

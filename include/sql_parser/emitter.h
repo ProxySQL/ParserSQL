@@ -31,8 +31,42 @@ private:
     const ParamBindings* bindings_;
     uint16_t placeholder_index_;
     EmitMode mode_;
+    bool operand_ = false;  // the next node is an operand: see emit_operand()
+
+    // Emits `node` as the operand of an operator that binds as tightly as the
+    // predicates or tighter (arithmetic, LIKE, a BETWEEN bound, a unary sign).
+    // There a negated predicate keeps its prefix form, `NOT c BETWEEN d AND e`:
+    // the infix form would attach to the operands before it
+    // (`a + c NOT BETWEEN d AND e` is `(a + c) NOT BETWEEN d AND e`).
+    void emit_operand(const AstNode* node) {
+        operand_ = true;
+        emit_node(node);
+        operand_ = false;
+    }
+
+    // An operator whose right operand may be a whole predicate: after it,
+    // `c NOT BETWEEN d AND e` is still one operand. AND and OR in both
+    // dialects; in PostgreSQL also the comparisons and IS [NOT] DISTINCT
+    // FROM, which bind more loosely than BETWEEN, IN and LIKE there.
+    static bool binds_looser_than_predicates(const AstNode* node) {
+        const StringRef op = node->value();
+        if (op.equals_ci("AND", 3) || op.equals_ci("OR", 2)) return true;
+        if constexpr (D == Dialect::MySQL) {
+            return op.equals_ci("XOR", 3) || op.equals_ci("&&", 2);
+        } else {
+            if (op.equals_ci("=", 1) || op.equals_ci("<>", 2) || op.equals_ci("!=", 2) ||
+                op.equals_ci("<", 1) || op.equals_ci(">", 1) || op.equals_ci("<=", 2) ||
+                op.equals_ci(">=", 2)) return true;
+            return op.len >= 2 && (op.ptr[0] == 'I' || op.ptr[0] == 'i') &&
+                   (op.ptr[1] == 'S' || op.ptr[1] == 's') && (op.len == 2 || op.ptr[2] == ' ');
+        }
+    }
 
     void emit_node(const AstNode* node) {
+        if (operand_) {
+            operand_ = false;  // for this node only
+            if (node && node->type == NodeType::NODE_UNARY_OP) { emit_unary_op(node, true); return; }
+        }
         if (!node) return;
         switch (node->type) {
             case NodeType::NODE_TRANSACTION_STMT: emit_transaction_stmt(node); break;
@@ -73,6 +107,8 @@ private:
             case NodeType::NODE_AGGREGATE_FILTER:
                 emit_node(node->first_child); sb_.append(" FILTER (WHERE ");
                 emit_node(node->first_child ? node->first_child->next_sibling : nullptr); sb_.append_char(')'); break;
+            case NodeType::NODE_PG_NULL_TREATMENT:
+                emit_node(node->first_child); sb_.append_char(' '); emit_value(node); break;
             case NodeType::NODE_LATERAL:
                 sb_.append("LATERAL "); emit_node(node->first_child); break;
             case NodeType::NODE_WINDOW_FUNCTION:
@@ -198,7 +234,7 @@ private:
                 emit_node(node->first_child); sb_.append_char(' '); emit_value(node); sb_.append_char(' ');
                 emit_mysql_syntax_string(node->first_child ? node->first_child->next_sibling : nullptr);
                 break;
-            case NodeType::NODE_UNARY_OP:        emit_unary_op(node); break;
+            case NodeType::NODE_UNARY_OP:        emit_unary_op(node, false); break;
             case NodeType::NODE_FUNCTION_CALL:   emit_function_call(node); break;
             case NodeType::NODE_MYSQL_JSON_AGGREGATE:
                 emit_value(node); sb_.append_char('('); emit_list(node, ", ");
@@ -309,7 +345,10 @@ private:
                 sb_.append(" SEPARATOR "); emit_mysql_syntax_string(node->first_child); break;
             case NodeType::NODE_IS_NULL:         emit_is_null(node); break;
             case NodeType::NODE_IS_NOT_NULL:     emit_is_not_null(node); break;
-            case NodeType::NODE_BETWEEN:         emit_between(node); break;
+            case NodeType::NODE_BETWEEN:
+            case NodeType::NODE_PG_BETWEEN:      emit_between(node, false); break;
+            case NodeType::NODE_PG_IS_PREDICATE:
+                emit_node(node->first_child); sb_.append_char(' '); emit_value(node); break;
             case NodeType::NODE_IN_LIST:         emit_in_list(node); break;
             case NodeType::NODE_CASE_WHEN:       emit_case_when(node); break;
             case NodeType::NODE_TUPLE:           emit_tuple(node); break;
@@ -534,7 +573,7 @@ private:
         } else if (node->type == NodeType::NODE_PG_TIME_ZONE) {
             emit_node(first);
             sb_.append(node->flags ? " AT LOCAL" : " AT TIME ZONE ");
-            if (!node->flags) emit_node(first ? first->next_sibling : nullptr);
+            if (!node->flags) emit_operand(first ? first->next_sibling : nullptr);
         } else if (node->type == NodeType::NODE_PG_INTERVAL) {
             emit_value(node);
             sb_.append_char(' ');
@@ -886,6 +925,17 @@ private:
     // value child per list element; MySQL assignments have exactly one.
     void emit_var_assignment(const AstNode* node) {
         const AstNode* target = node->first_child;
+        if constexpr (D == Dialect::PostgreSQL) {
+            // [scope] TIME ZONE value / [scope] XML OPTION value: the target
+            // holds the optional scope, then the setting's name.
+            if (node->flags & (FLAG_SET_PG_TIME_ZONE | FLAG_SET_PG_XML_OPTION)) {
+                const AstNode* scope = target ? target->first_child : nullptr;
+                if (scope && scope->next_sibling) { emit_node(scope); sb_.append_char(' '); }
+                sb_.append(node->flags & FLAG_SET_PG_TIME_ZONE ? "TIME ZONE " : "XML OPTION ");
+                if (target && target->next_sibling) emit_node(target->next_sibling);
+                return;
+            }
+        }
         if (target) emit_node(target);
         sb_.append(" = ");
         for (const AstNode* rhs = target ? target->next_sibling : nullptr;
@@ -1313,6 +1363,11 @@ private:
                     emit_node(child);
                 }
             }
+        } else if (action_type.equals_ci("SELECT", 6)) {
+            // DO SELECT [FOR strength] [WHERE condition]: the lock and the
+            // predicate emit their own leading space.
+            sb_.append("SELECT");
+            emit_list(node, "");
         }
     }
 
@@ -1765,7 +1820,9 @@ private:
         sb_.append_char(' ');
         emit_value(node);
         sb_.append_char(' ');
-        if (right) emit_node(right);
+        if (!right) return;
+        if (binds_looser_than_predicates(node)) emit_node(right);
+        else emit_operand(right);
     }
 
     void emit_pattern_predicate(const AstNode* node) {
@@ -1774,19 +1831,21 @@ private:
         emit_binary_op(node);
         if (pattern && pattern->next_sibling) {
             sb_.append(" ESCAPE ");
-            emit_node(pattern->next_sibling);
+            emit_operand(pattern->next_sibling);
         }
     }
 
-    void emit_unary_op(const AstNode* node) {
+    // `as_operand`: see emit_operand(). Otherwise NOT over IN, BETWEEN, LIKE
+    // or REGEXP is printed in the infix form, `x NOT BETWEEN a AND b`.
+    void emit_unary_op(const AstNode* node, bool as_operand) {
         const AstNode* child = node->first_child;
-        if (is_not_operator(node) && child) {
+        if (is_not_operator(node) && child && !as_operand) {
             if (child->type == NodeType::NODE_IN_LIST) {
                 emit_not_in_list(child);
                 return;
             }
-            if (child->type == NodeType::NODE_BETWEEN) {
-                emit_not_between(child);
+            if (child->type == NodeType::NODE_BETWEEN || child->type == NodeType::NODE_PG_BETWEEN) {
+                emit_between(child, true);
                 return;
             }
             if (child->type == NodeType::NODE_BINARY_OP &&
@@ -1807,7 +1866,11 @@ private:
         if (node->value_len > 1 || (D == Dialect::PostgreSQL &&
             ((node->flags & FLAG_PG_OPERATOR) || (child && child->type == NodeType::NODE_UNARY_OP))))
             sb_.append_char(' ');
-        if (child) emit_node(child);
+        if (!child) return;
+        // The operand of a sign or of another prefix operator; NOT itself
+        // binds more loosely than the predicates.
+        if (is_not_operator(node)) emit_node(child);
+        else emit_operand(child);
     }
 
     void emit_cte(const AstNode* node) {
@@ -1892,15 +1955,18 @@ private:
         sb_.append(" IS NOT NULL");
     }
 
-    void emit_between(const AstNode* node) {
+    // [NOT] BETWEEN [SYMMETRIC | ASYMMETRIC] low AND high; the keyword is the
+    // value of a NODE_PG_BETWEEN.
+    void emit_between(const AstNode* node, bool negated) {
         const AstNode* expr = node->first_child;
         const AstNode* low = expr ? expr->next_sibling : nullptr;
         const AstNode* high = low ? low->next_sibling : nullptr;
         if (expr) emit_node(expr);
-        sb_.append(" BETWEEN ");
-        if (low) emit_node(low);
+        sb_.append(negated ? " NOT BETWEEN " : " BETWEEN ");
+        if (node->type == NodeType::NODE_PG_BETWEEN) { emit_value(node); sb_.append_char(' '); }
+        if (low) emit_operand(low);
         sb_.append(" AND ");
-        if (high) emit_node(high);
+        if (high) emit_operand(high);
     }
 
     void emit_in_list(const AstNode* node) {
@@ -1968,17 +2034,6 @@ private:
         sb_.append_char(')');
     }
 
-    void emit_not_between(const AstNode* node) {
-        const AstNode* expr = node->first_child;
-        const AstNode* low = expr ? expr->next_sibling : nullptr;
-        const AstNode* high = low ? low->next_sibling : nullptr;
-        if (expr) emit_node(expr);
-        sb_.append(" NOT BETWEEN ");
-        if (low) emit_node(low);
-        sb_.append(" AND ");
-        if (high) emit_node(high);
-    }
-
     void emit_not_binary_op(const AstNode* node) {
         const AstNode* left = node->first_child;
         const AstNode* right = left ? left->next_sibling : nullptr;
@@ -1986,7 +2041,7 @@ private:
         sb_.append(" NOT ");
         emit_value(node);
         sb_.append_char(' ');
-        if (right) emit_node(right);
+        if (right) emit_operand(right);
     }
 
     void emit_case_when(const AstNode* node) {

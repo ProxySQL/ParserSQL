@@ -320,6 +320,8 @@ const char* stmt_type_name(sql_parser::StmtType type) {
     case StmtType::REINDEX: return "REINDEX";
     case StmtType::CLUSTER: return "CLUSTER";
     case StmtType::REFRESH_MATERIALIZED_VIEW: return "REFRESH_MATERIALIZED_VIEW";
+    case StmtType::REPACK: return "REPACK";
+    case StmtType::WAIT: return "WAIT";
     case StmtType::FETCH: return "FETCH";
     case StmtType::MOVE: return "MOVE";
     case StmtType::RELEASE_SAVEPOINT:

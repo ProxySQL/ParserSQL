@@ -88,6 +88,8 @@ make pg-compat-refresh  # Regenerate expected_results.jsonl, ci_cases.jsonl, and
 
 `PG_COMPAT_CACHE` controls where external `libpg_query` and PostgreSQL source checkouts are cached. It defaults to `/tmp/parsersql-pg-compat`.
 
+The PostgreSQL dialect follows the grammar of PostgreSQL 19.0: [`docs/compatibility/postgresql-19.md`](docs/compatibility/postgresql-19.md) lists what 19 added, changed and removed, the tree each addition gets, and what is not covered. `libpg_query` has no PostgreSQL 19 branch yet, so the harness above stays on 18; the 19 cases are in `tests/test_pg19_grammar.cpp`, each checked on a 19.0 server.
+
 ### Interactive CLI (`sqlengine`)
 
 ```bash
@@ -359,6 +361,7 @@ DISTINCT ON, FILTER, LATERAL, named windows/frames, transaction/COPY ASTs and
 owning copies, subtree replacement and context-aware parameterization.
 
 - **Tier 1 deep parse:** SELECT, INSERT, UPDATE, DELETE, SET, REPLACE, EXPLAIN, CALL, DO, LOAD DATA, BEGIN, START TRANSACTION
+- **PostgreSQL 19 grammar:** `REPACK`, `WAIT FOR LSN`, `CHECKPOINT (options)`, `IGNORE NULLS` / `RESPECT NULLS`, `ON CONFLICT ... DO SELECT`, `SET name TO NULL`, `COPY ... (FORMAT json)`, publications of all sequences and `EXCEPT` tables, subscriptions through a foreign server, and the five new keywords; see [`docs/compatibility/postgresql-19.md`](docs/compatibility/postgresql-19.md)
 - **Transaction starts:** canonical `NODE_TRANSACTION_OPTION` children capture MySQL `START TRANSACTION` characteristics and PostgreSQL isolation/access/deferrability modes; MySQL `BEGIN [WORK]` has no modes.
 - **Compound queries:** UNION / INTERSECT / EXCEPT with SQL-standard precedence and parenthesized nesting
 - **CTEs:** `WITH ... [RECURSIVE] AS (...)` — non-recursive materialized, recursive planned

@@ -96,6 +96,12 @@ static constexpr uint16_t FLAG_CTE_NOT_MATERIALIZED = 0x04;
 // NODE_SET_TRANSACTION: PostgreSQL SESSION CHARACTERISTICS AS TRANSACTION
 // (session default). Without it the statement is SET [scope] TRANSACTION.
 static constexpr uint16_t FLAG_SET_TRANSACTION_CHARACTERISTICS = 0x01;
+// NODE_VAR_ASSIGNMENT: the PostgreSQL statement spelled the setting in its
+// SQL-standard form, SET [scope] TIME ZONE value (target `timezone`) or
+// SET [scope] XML OPTION value (target `xmloption`). The emitter prints that
+// form: TIME ZONE takes values (LOCAL, an interval) that `timezone =` does not.
+static constexpr uint16_t FLAG_SET_PG_TIME_ZONE = 0x01;
+static constexpr uint16_t FLAG_SET_PG_XML_OPTION = 0x02;
 
 // -- Flags for NODE_IDENTIFIER / NODE_COLUMN_REF --
 // Set when the identifier was source-delimited (backtick `name` for MySQL,
@@ -158,6 +164,8 @@ enum class StmtType : uint8_t {
     REINDEX,
     CLUSTER,
     REFRESH_MATERIALIZED_VIEW,
+    REPACK,                     // PostgreSQL 19
+    WAIT,                       // PostgreSQL 19 WAIT FOR LSN
 };
 
 // -- AST node types --
@@ -431,6 +439,14 @@ enum class NodeType : uint16_t {
     NODE_MYSQL_TABLE_GROUP,
     NODE_MYSQL_TEMPORAL_LITERAL, // value=DATE/TIME/TIMESTAMP as written; string literal child
     NODE_MYSQL_BINARY_CAST, // value=BINARY as written; one operand child (deprecated `BINARY expr`)
+
+    // PostgreSQL { IGNORE | RESPECT } NULLS after a function call.
+    NODE_PG_NULL_TREATMENT, // value=IGNORE NULLS or RESPECT NULLS; the function call (or its FILTER node)
+
+    // PostgreSQL predicates with their own nodes, so that no consumer reads
+    // them as the plain form.
+    NODE_PG_BETWEEN,        // value=SYMMETRIC or ASYMMETRIC; operand, low, high (NOT wraps it)
+    NODE_PG_IS_PREDICATE,   // value=IS [NOT] UNKNOWN | DOCUMENT | [NFC|NFD|NFKC|NFKD] NORMALIZED; one operand
 
 };
 
