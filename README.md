@@ -478,6 +478,35 @@ scripts/  run_benchmarks.sh  run_comparison.sh
 docs/benchmarks/  latest.md  comparison.md  distributed_comparison.md  REPRODUCING.md
 ```
 
+## ProxySQL-compatible digests
+
+`sql_parser/compatible_digest.h` provides a length-delimited digest tokenizer for
+both dialects, using the normalization rules and fast paths from ProxySQL v3.1.
+It preserves case and literal replacement settings, grouping limits, comment
+retention, first-comment extraction, and digest truncation. The caller supplies
+the configuration and may supply a result buffer of `buffer_size()` bytes.
+
+```cpp
+#include "sql_parser/compatible_digest.h"
+#include <cstdlib>
+
+using namespace sql_parser;
+CompatibleDigestOptions options;
+const char sql[] = "SELECT 1";
+char* first_comment = nullptr;
+using Digester = CompatibleDigest<Dialect::MySQL>;
+char* digest = Digester::compute(sql, sizeof(sql) - 1, &first_comment, nullptr, options);
+// digest: "SELECT ?"
+std::free(digest);
+std::free(first_comment);
+```
+
+This API produces the normalized text for ProxySQL's digest hash. Existing
+`Digest<D>` continues to provide ParserSQL's token/AST normalization and FNV-1a
+hash. ProxySQL can hash the compatible digest with SpookyHash and its configured
+statistics length limit. Runtime AVX2 detection enables the vectorized paths on
+supported x86 systems, with scalar paths available on other CPUs.
+
 ## Building
 
 ```bash

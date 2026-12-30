@@ -17,7 +17,8 @@ INCLUDE_DIR = $(PROJECT_ROOT)/include/sql_parser
 TEST_DIR = $(PROJECT_ROOT)/tests
 
 # Library sources
-LIB_SRCS = $(SRC_DIR)/arena.cpp $(SRC_DIR)/parser.cpp $(SRC_DIR)/mysql_statement_shape.cpp
+LIB_SRCS = $(SRC_DIR)/arena.cpp $(SRC_DIR)/parser.cpp $(SRC_DIR)/mysql_statement_shape.cpp \
+           $(SRC_DIR)/compatible_digest_mysql.cpp $(SRC_DIR)/compatible_digest_pgsql.cpp
 LIB_OBJS = $(LIB_SRCS:.cpp=.o)
 LIB_TARGET = $(PROJECT_ROOT)/libsqlparser.a
 
@@ -108,6 +109,7 @@ TEST_SRCS = $(TEST_DIR)/test_main.cpp \
             $(TEST_DIR)/test_ast_utilities.cpp \
             $(TEST_DIR)/test_canonicalization.cpp \
             $(TEST_DIR)/test_digest.cpp \
+            $(TEST_DIR)/test_compatible_digest.cpp \
             $(TEST_DIR)/test_misc_stmts.cpp \
             $(TEST_DIR)/test_value.cpp \
             $(TEST_DIR)/test_null_semantics.cpp \

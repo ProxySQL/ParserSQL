@@ -1,0 +1,97 @@
+#include <gtest/gtest.h>
+#include "sql_parser/compatible_digest.h"
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace sql_parser;
+
+namespace {
+using OwnedText = std::unique_ptr<char, decltype(&std::free)>;
+
+template <Dialect D>
+void check_digest(const std::string& sql, const char* expected,
+                  const char* expected_comment = nullptr,
+                  const CompatibleDigestOptions& opts = {}) {
+    using Digester = CompatibleDigest<D>;
+    for (bool allocate : {false, true}) {
+        std::vector<char> buffer(Digester::buffer_size(sql.size(), opts), '\x7f');
+        char* first_comment = nullptr;
+        char* result = Digester::compute(sql.data(), sql.size(), &first_comment,
+                                         allocate ? nullptr : buffer.data(), opts);
+        OwnedText owned_comment(first_comment, &std::free);
+        OwnedText owned_result(allocate ? result : nullptr, &std::free);
+        ASSERT_NE(result, nullptr);
+        if (!allocate) { EXPECT_EQ(result, buffer.data()); }
+        EXPECT_STREQ(result, expected) << sql;
+        EXPECT_STREQ(first_comment, expected_comment) << sql;
+    }
+}
+} // namespace
+
+TEST(CompatibleDigest, SharedNormalization) {
+    for (const auto& test : std::vector<std::pair<std::string, const char*>>{
+             {"SELECT 1", "SELECT ?"},
+             {" SELECT\t a, b FROM t ; ", "SELECT a,b FROM t"},
+             {"SELECT 1; SELECT 2;", "SELECT ?; SELECT ?"},
+             {"SELECT * FROM t WHERE id IN (1,2,3,4,5)", "SELECT * FROM t WHERE id IN (?,?,?,...)"},
+             {"SELECT 'it''s'", "SELECT ?"},
+             {"", ""}}) {
+        check_digest<Dialect::MySQL>(test.first, test.second);
+        check_digest<Dialect::PostgreSQL>(test.first, test.second);
+    }
+}
+
+TEST(CompatibleDigest, DialectSpecificNormalization) {
+    check_digest<Dialect::MySQL>("SELECT `Col` FROM `T` WHERE a = 0x1F", "SELECT `Col` FROM `T` WHERE a = ?");
+    check_digest<Dialect::MySQL>("SAVEPOINT my_name", "SAVEPOINT ?");
+    check_digest<Dialect::PostgreSQL>("SELECT $$a 'b'$$, a::varchar(10), \"Col\" FROM \"T\"", "SELECT ?,a,\"Col\" FROM \"T\"");
+    check_digest<Dialect::PostgreSQL>("SELECT TRUE, FALSE, ARRAY[1,2,3]", "SELECT ?,?,?");
+}
+
+TEST(CompatibleDigest, OptionsAndComments) {
+    check_digest<Dialect::MySQL>("/* hint */ SELECT 1", "SELECT ?", " hint ");
+    check_digest<Dialect::PostgreSQL>("/* hint */ SELECT 1", "SELECT ?", " hint ");
+    CompatibleDigestOptions opts;
+    opts.lowercase = true;
+    opts.replace_null = true;
+    opts.replace_number = true;
+    opts.grouping_limit = 0;
+    check_digest<Dialect::MySQL>("SELECT NULL, C12 FROM T1", "select ?,c? from t?", nullptr, opts);
+    check_digest<Dialect::PostgreSQL>("SELECT NULL, C12 FROM T1", "select ?,c? from t?", nullptr, opts);
+    opts.keep_comment = true;
+    check_digest<Dialect::PostgreSQL>("/**//**/SELECT 1", "/**/ /**/ select ?", "", opts);
+}
+
+TEST(CompatibleDigest, LongSpansAndBoundedInput) {
+    const std::string identifier(100, 'A');
+    const std::string number(96, '9');
+    const std::string literal = std::string(80, 'x') + "''" + std::string(90, 'y');
+    const std::string sql = "SELECT " + identifier + ", '" + literal + "', " + number;
+    const std::string expected = "select " + std::string(100, 'a') + ",?,?";
+    CompatibleDigestOptions opts;
+    opts.lowercase = true;
+    check_digest<Dialect::MySQL>(sql, expected.c_str(), nullptr, opts);
+    check_digest<Dialect::PostgreSQL>(sql, expected.c_str(), nullptr, opts);
+
+    char query[] = {'S','E','L','E','C','T',' ','1'};
+    char digest[sizeof(query) + 1];
+    char* comment = nullptr;
+    ASSERT_EQ(CompatibleDigest<Dialect::MySQL>::compute(query, sizeof(query), &comment, digest, opts), digest);
+    EXPECT_STREQ(digest, "select ?");
+    EXPECT_EQ(comment, nullptr);
+    ASSERT_EQ(CompatibleDigest<Dialect::PostgreSQL>::compute(query, sizeof(query), &comment, digest, opts), digest);
+    EXPECT_STREQ(digest, "select ?");
+    EXPECT_EQ(comment, nullptr);
+}
+
+TEST(CompatibleDigest, UnterminatedMySQLCommentAndInvalidOptions) {
+    check_digest<Dialect::MySQL>("/* unfinished", "", " unfinished");
+    CompatibleDigestOptions opts;
+    opts.grouping_limit = -1;
+    char* comment = nullptr;
+    EXPECT_EQ(CompatibleDigest<Dialect::MySQL>::buffer_size(8, opts), 0u);
+    EXPECT_EQ(CompatibleDigest<Dialect::MySQL>::compute("SELECT 1", 8, &comment, nullptr, opts), nullptr);
+    EXPECT_EQ(comment, nullptr);
+}
