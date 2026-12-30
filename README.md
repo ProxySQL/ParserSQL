@@ -507,6 +507,12 @@ hash. ProxySQL can hash the compatible digest with SpookyHash and its configured
 statistics length limit. Runtime AVX2 detection enables the vectorized paths on
 supported x86 systems, with scalar paths available on other CPUs.
 
+The optional `ExactDigestCache` and `ClassificationCache` templates provide the
+worker-local cache algorithms from ProxySQL. The caller owns configuration,
+cache lifetime, digest hashing and classification fields. Cache hits verify the
+complete text and the relevant configuration context. Use the classification
+cache only for facts that are a pure function of its key and context.
+
 ## Building
 
 ```bash
