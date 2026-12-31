@@ -118,3 +118,64 @@ TEST(CompatibleDigest, SeparatorsAfterRemovedTokens) {
     check_digest<Dialect::PostgreSQL>("SELECT $$x $$ FROM t", "SELECT ? FROM t");
     check_digest<Dialect::PostgreSQL>("SELECT $$$$ FROM t", "SELECT ? FROM t");
 }
+
+namespace {
+template <Dialect D>
+void check_full_digest(const std::string& sql, CompatibleDigestOptions opts, bool fits = false) {
+    char* legacy_comment = nullptr;
+    auto reference = opts;
+    reference.max_query_length = static_cast<int>(sql.size());
+    OwnedText expected(CompatibleDigest<D>::compute(sql.data(), sql.size(), &legacy_comment, nullptr, reference), &std::free);
+    OwnedText expected_comment(legacy_comment, &std::free);
+    ASSERT_NE(expected, nullptr);
+    for (size_t capacity : {size_t(0), size_t(1024), size_t(4096)}) {
+        std::vector<char> buffer(capacity, '\x7f');
+        char* comment = nullptr;
+        char* actual = CompatibleDigest<D>::compute_full(sql.data(), sql.size(), &comment,
+            capacity ? buffer.data() : nullptr, capacity, opts);
+        OwnedText owned(actual == buffer.data() ? nullptr : actual, &std::free);
+        OwnedText owned_comment(comment, &std::free);
+        ASSERT_NE(actual, nullptr);
+        EXPECT_STREQ(expected.get(), actual) << "capacity=" << capacity << " SQL bytes=" << sql.size();
+        EXPECT_STREQ(expected_comment.get(), comment);
+        if (fits && capacity >= 1024 && !opts.keep_comment) EXPECT_EQ(actual, buffer.data());
+    }
+}
+}
+
+TEST(CompatibleDigest, FullDigestGrowsAndGroupsBeforeExpansion) {
+    std::string list = "SELECT id FROM t WHERE id IN (";
+    std::string rows = "INSERT INTO t VALUES ";
+    for (int i = 0; i < 50000; ++i) {
+        list += "1,";
+        rows += "(1,2,3,4,5),";
+    }
+    list += "2) AND f()";
+    rows += "(1,2,3,4,5) ON DUPLICATE KEY UPDATE x=2";
+    CompatibleDigestOptions opts;
+    opts.max_query_length = 32;
+    check_full_digest<Dialect::MySQL>(list, opts, true);
+    check_full_digest<Dialect::PostgreSQL>(list, opts, true);
+    check_full_digest<Dialect::MySQL>(rows, opts, true);
+    check_full_digest<Dialect::PostgreSQL>(rows, opts, true);
+    const auto long_identifier = "SELECT " + std::string(200000, 'a') + " FROM t";
+    check_full_digest<Dialect::MySQL>(long_identifier, opts);
+    check_full_digest<Dialect::PostgreSQL>(long_identifier, opts);
+}
+
+TEST(CompatibleDigest, FullDigestPreservesLexicalStateAcrossBoundaries) {
+    CompatibleDigestOptions opts;
+    opts.max_query_length = 16;
+    for (bool comments : {false, true}) {
+        opts.keep_comment = comments;
+        for (bool lowercase : {false, true}) {
+            opts.lowercase = lowercase;
+            const std::string prefix = "SELECT " + std::string(1012, 'A');
+            const std::string query = prefix + ", '" + std::string(3500, 'x') + "', " + std::string(5000, '9') +
+                " /*" + std::string(900, 'c') + "*/ FROM t WHERE id IN (1, 2, 3, 4, 5)";
+            check_full_digest<Dialect::MySQL>(query, opts);
+            check_full_digest<Dialect::PostgreSQL>(query, opts);
+            check_full_digest<Dialect::PostgreSQL>("SELECT \"" + std::string(5000, 'A') + "\" FROM t", opts);
+        }
+    }
+}

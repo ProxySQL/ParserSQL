@@ -3,6 +3,7 @@
 // The normalization stages retain ProxySQL's historical output contract.
 #include "sql_parser/compatible_digest.h"
 #include "detail/digest_fast_path.h"
+#include "detail/digest_buffer.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
@@ -1928,6 +1929,7 @@ void end_compression_stage_it(pgsql_shared_st* pgsql_shared_st, char* digest_end
  * @param opts Options used to homogenize queries via 'lowercase' or 'replace_nulls' options.
  * @param fst_cmnt Pointer to be updated with the found first comment, left unmodified otherwise.
  */
+template <bool Full = false>
 static __attribute__((always_inline)) inline
 void stage_1_parsing(pgsql_shared_st* pgsql_shared_st, pgsql_stage_1_st* pgsql_stage_1_st, const options* opts, char** fst_cmnt) {
     // state required between different iterations of special parsing states
@@ -1951,7 +1953,7 @@ void stage_1_parsing(pgsql_shared_st* pgsql_shared_st, pgsql_stage_1_st* pgsql_s
     // NOTE: Required for 'digest_corner_cases_3.hjson'
     // Space detection can fail when comming from another iteration if 'prev_char' is not reset.
     // This can allow to copy the null terminator due to the logic in 'double spaces' supression.
-    if (pgsql_shared_st->res_init_pos != pgsql_shared_st->res_it_init_pos) {
+    if (!Full && pgsql_shared_st->res_init_pos != pgsql_shared_st->res_it_init_pos) {
         pgsql_shared_st->prev_char = *(pgsql_shared_st->res_pre_pos - 1);
     }
 
@@ -1964,6 +1966,10 @@ void stage_1_parsing(pgsql_shared_st* pgsql_shared_st, pgsql_stage_1_st* pgsql_s
         if (pgsql_shared_st->q_cur_pos >= pgsql_shared_st->q_len ||
             (pgsql_shared_st->res_cur_pos - pgsql_shared_st->res_init_pos) >= digest_len_limit(pgsql_shared_st, pgsql_cmnt_type_1_st)) {
             break;
+        }
+        if constexpr (Full) {
+            if (cur_st == st_cmnt_type_1 && pgsql_shared_st->d_max_len < pgsql_shared_st->q_len &&
+                digest_len_limit(pgsql_shared_st, pgsql_cmnt_type_1_st) - (pgsql_shared_st->res_cur_pos - pgsql_shared_st->res_init_pos) < FIRST_COMMENT_MAX_LENGTH + 1) break;
         }
         if (cur_st == st_no_mark_found) {
             if (COMPATIBLE_DIGEST_FAST_PATH && digest_copy_plain(pgsql_shared_st, pgsql_char_table, opts->lowercase, digest_len_limit(pgsql_shared_st, pgsql_cmnt_type_1_st) - (pgsql_shared_st->res_cur_pos - pgsql_shared_st->res_init_pos))) {
@@ -2833,6 +2839,79 @@ char* CompatibleDigest<Dialect::PostgreSQL>::compute(const char* q, int q_len, c
 
     final_stage(&pgsql_shared_st, &pgsql_stage_1_st, opts);
     return res;
+}
+
+template <>
+char* CompatibleDigest<Dialect::PostgreSQL>::compute_full(const char* q, int q_len, char** fst_cmnt,
+    char* buf, size_t capacity, CompatibleDigestOptions settings) {
+    settings.max_query_length = q_len;
+    const size_t upper = buffer_size(q_len, settings);
+    if (!q || !fst_cmnt || *fst_cmnt || !upper) return nullptr;
+    // Short queries use exactly the historical single-buffer implementation.
+    if (upper <= capacity && buf) return compute(q, q_len, fst_cmnt, buf, settings);
+    if (upper <= 1024) return compute(q, q_len, fst_cmnt, nullptr, settings);
+    detail::DigestBuffer buffer(buf, capacity, upper);
+    if (!buffer.grow(std::min<size_t>(upper, 1024), 0)) return nullptr;
+    auto* res = buffer.data();
+    int usable = static_cast<int>(buffer.capacity() - 1);
+    int d_max_len = std::min(q_len, usable);
+    if (settings.keep_comment) d_max_len = std::min(q_len, usable / 5 * 4);
+    struct pgsql_shared_st shared {};
+    init_shared_st(&shared, q, q_len, d_max_len, res);
+    shared.res_max_len = usable;
+    struct pgsql_stage_1_st first {};
+    init_stage_1_st(&first);
+    struct pgsql_stage_2_st second {};
+    struct pgsql_stage_3_st third {};
+    struct pgsql_stage_4_st fourth {};
+
+    while (true) {
+        stage_1_parsing<true>(&shared, &first, &settings, fst_cmnt);
+        if (shared.q_cur_pos >= q_len) break;
+        // Keep the lexical state intact and run the historical compression
+        // passes once, after the complete input has been consumed.
+        if (settings.grouping_limit && (shared.st == st_no_mark_found ||
+            (shared.st == st_literal_number && first.literal_dig_st.start_pos))) {
+            // A partially copied number is not part of the normalized prefix.
+            char* completed = shared.st == st_literal_number ? first.literal_dig_st.start_pos : shared.res_cur_pos;
+            char* previous_end = completed;
+            detail::compact_digest_tail(shared.res_init_pos, completed,
+                settings.grouping_limit, settings.groups_grouping_limit);
+            if (completed != previous_end) {
+                const size_t pending = shared.res_cur_pos - previous_end;
+                std::memmove(completed, previous_end, pending + 1);
+                shared.res_cur_pos = completed + pending;
+                shared.res_pre_pos = shared.res_cur_pos;
+                first.pre_it_pos = shared.res_cur_pos;
+                if (shared.st == st_literal_number) {
+                    first.literal_dig_st.start_pos = completed;
+                    first.new_end_pos = shared.res_cur_pos;
+                }
+            }
+        }
+        const ptrdiff_t used = shared.res_cur_pos - shared.res_init_pos;
+        const int room = digest_len_limit(&shared, &first.pgsql_cmnt_type_1_st) - used;
+        const int needed = shared.st == st_cmnt_type_1 ? FIRST_COMMENT_MAX_LENGTH + 2 : 1;
+        if (room >= needed) continue;
+        const size_t next = std::min(upper, std::max(buffer.capacity() + 1, static_cast<size_t>(used) + needed + 1));
+        if (next <= buffer.capacity() || !detail::grow_digest_buffer(buffer, next, shared.res_init_pos,
+                shared.res_cur_pos, shared.res_cur_pos, shared.res_pre_pos, shared.res_it_init_pos,
+                first.pre_it_pos, first.new_end_pos, first.literal_dig_st.start_pos)) {
+            std::free(*fst_cmnt);
+            *fst_cmnt = nullptr;
+            return nullptr;
+        }
+        usable = static_cast<int>(buffer.capacity() - 1);
+        shared.d_max_len = std::min(q_len, usable);
+        shared.res_max_len = usable;
+        if (settings.keep_comment && buffer.capacity() < upper)
+            shared.d_max_len = std::min(q_len, usable / 5 * 4);
+    }
+    stage_2_parsing(&shared, &first, &second, &settings);
+    stage_3_parsing(&shared, &first, &third, &settings);
+    stage_4_parsing(&shared, &first, &fourth, &settings);
+    final_stage(&shared, &first, &settings);
+    return buffer.release();
 }
 
 } // namespace sql_parser

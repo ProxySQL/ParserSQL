@@ -3,6 +3,7 @@
 // The normalization stages retain ProxySQL's historical output contract.
 #include "sql_parser/compatible_digest.h"
 #include "detail/digest_fast_path.h"
+#include "detail/digest_buffer.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
@@ -1032,6 +1033,7 @@ void end_compression_stage_it(shared_st* shared_st, char* digest_end, stage_1_st
  * @param opts Options used to homogenize queries via 'lowercase' or 'replace_nulls' options.
  * @param fst_cmnt Pointer to be updated with the found first comment, left unmodified otherwise.
  */
+template <bool Full = false>
 static __attribute__((always_inline)) inline
 void stage_1_parsing(shared_st* shared_st, stage_1_st* stage_1_st, const options* opts, char** fst_cmnt) {
     // state required between different iterations of special parsing states
@@ -1052,7 +1054,7 @@ void stage_1_parsing(shared_st* shared_st, stage_1_st* stage_1_st, const options
     // NOTE: Required for 'digest_corner_cases_3.hjson'
     // Space detection can fail when comming from another iteration if 'prev_char' is not reset.
     // This can allow to copy the null terminator due to the logic in 'double spaces' supression.
-    if (shared_st->res_init_pos != shared_st->res_it_init_pos) {
+    if (!Full && shared_st->res_init_pos != shared_st->res_it_init_pos) {
         shared_st->prev_char = *(shared_st->res_pre_pos - 1);
     }
 
@@ -1060,6 +1062,13 @@ void stage_1_parsing(shared_st* shared_st, stage_1_st* stage_1_st, const options
     //  1. There is no more room left the result buffer.
     //  2. The final position of the received query has been reached.
     while (shared_st->res_cur_pos <= res_final_pos && shared_st->q_cur_pos < shared_st->q_len) {
+        if constexpr (Full) {
+            // Avoid consuming a preserved comment with insufficient output
+            // space. Its copy is atomic in the legacy lexical stage.
+            if (cur_st == st_cmnt_type_1 &&
+                shared_st->d_max_len < shared_st->q_len &&
+                res_final_pos - shared_st->res_cur_pos < FIRST_COMMENT_MAX_LENGTH) break;
+        }
         if (cur_st == st_no_mark_found) {
             if (COMPATIBLE_DIGEST_FAST_PATH && digest_copy_plain(shared_st, mysql_char_table, opts->lowercase, shared_st->d_max_len - (shared_st->res_cur_pos - shared_st->res_init_pos))) {
                 continue;
@@ -2031,6 +2040,77 @@ char* CompatibleDigest<Dialect::MySQL>::compute(const char* q, int q_len, char**
     shared_st.res_cur_pos = normalize_savepoint_name(res, shared_st.res_cur_pos);
 
     return res;
+}
+
+template <>
+char* CompatibleDigest<Dialect::MySQL>::compute_full(const char* q, int q_len, char** fst_cmnt,
+    char* buf, size_t capacity, CompatibleDigestOptions settings) {
+    settings.max_query_length = q_len;
+    const size_t upper = buffer_size(q_len, settings);
+    if (!q || !fst_cmnt || *fst_cmnt || !upper) return nullptr;
+    // Short queries use exactly the historical single-buffer implementation.
+    if (upper <= capacity && buf) return compute(q, q_len, fst_cmnt, buf, settings);
+    if (upper <= 1024) return compute(q, q_len, fst_cmnt, nullptr, settings);
+    detail::DigestBuffer buffer(buf, capacity, upper);
+    if (!buffer.grow(std::min<size_t>(upper, 1024), 0)) return nullptr;
+    auto* res = buffer.data();
+    int usable = static_cast<int>(buffer.capacity() - 1);
+    int d_max_len = std::min(q_len, usable);
+    struct shared_st shared {};
+    init_shared_st(&shared, q, q_len, d_max_len, res);
+    struct stage_1_st first {};
+    init_stage_1_st(&first);
+    struct stage_2_st second {};
+    struct stage_3_st third {};
+    struct stage_4_st fourth {};
+
+    while (true) {
+        stage_1_parsing<true>(&shared, &first, &settings, fst_cmnt);
+        if (shared.q_cur_pos >= q_len) break;
+        // Keep the lexical state intact and run the historical compression
+        // passes once, after the complete input has been consumed.
+        if (settings.grouping_limit && (shared.st == st_no_mark_found ||
+            (shared.st == st_literal_number && first.literal_digit_st.start_pos))) {
+            // A partially copied number is not part of the normalized prefix.
+            char* completed = shared.st == st_literal_number ? first.literal_digit_st.start_pos : shared.res_cur_pos;
+            char* previous_end = completed;
+            detail::compact_digest_tail(shared.res_init_pos, completed,
+                settings.grouping_limit, settings.groups_grouping_limit);
+            if (completed != previous_end) {
+                const size_t pending = shared.res_cur_pos - previous_end;
+                std::memmove(completed, previous_end, pending + 1);
+                shared.res_cur_pos = completed + pending;
+                shared.res_pre_pos = shared.res_cur_pos;
+                first.pre_it_pos = shared.res_cur_pos;
+                if (shared.st == st_literal_number) {
+                    first.literal_digit_st.start_pos = completed;
+                    first.new_end_pos = shared.res_cur_pos;
+                }
+            }
+        }
+        const ptrdiff_t used = shared.res_cur_pos - shared.res_init_pos;
+        const int room = shared.d_max_len - used;
+        const int needed = shared.st == st_cmnt_type_1 ? FIRST_COMMENT_MAX_LENGTH + 2 : 1;
+        if (room >= needed) continue;
+        const size_t next = std::min(upper, std::max(buffer.capacity() + 1, static_cast<size_t>(used) + needed + 1));
+        if (next <= buffer.capacity() || !detail::grow_digest_buffer(buffer, next, shared.res_init_pos,
+                shared.res_cur_pos, shared.res_cur_pos, shared.res_pre_pos, shared.res_it_init_pos,
+                first.pre_it_pos, first.new_end_pos, first.literal_digit_st.start_pos)) {
+            std::free(*fst_cmnt);
+            *fst_cmnt = nullptr;
+            return nullptr;
+        }
+        usable = static_cast<int>(buffer.capacity() - 1);
+        shared.d_max_len = std::min(q_len, usable);
+    }
+    stage_2_parsing(&shared, &first, &second, &settings);
+    stage_3_parsing(&shared, &first, &third, &settings);
+    stage_4_parsing(&shared, &first, &fourth, &settings);
+    if (*fst_cmnt && !first.cmnt_type_1_st.fst_cmnt_end)
+        (*fst_cmnt)[first.cmnt_type_1_st.fst_cmnt_len] = 0;
+    final_stage(&shared, &first, &settings);
+    normalize_savepoint_name(shared.res_init_pos, shared.res_cur_pos);
+    return buffer.release();
 }
 
 } // namespace sql_parser
