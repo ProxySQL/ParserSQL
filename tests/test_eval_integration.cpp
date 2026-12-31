@@ -530,6 +530,15 @@ TEST_F(EvalIntegrationTest, ReviewCorrections) {
     EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY[[1,2],[3,4]])").int_val, 4);
     EXPECT_EQ(eval_select_pg("SELECT ARRAY_NDIMS(ARRAY[[1,2],[3,4]])").int_val, 2);
     EXPECT_EQ(eval_select_pg("SELECT ARRAY_LENGTH(ARRAY[[1,2],[3,4]],2)").int_val, 2);
+    EXPECT_TRUE(eval_select_pg("SELECT CARDINALITY(ARRAY[[1,2],[[3],[4]]])").is_null());
+    EXPECT_TRUE(eval_select_pg("SELECT ARRAY_NDIMS(ARRAY[[[1],[2]],[3,4]])").is_null());
+    EXPECT_TRUE(eval_select_pg("SELECT CARDINALITY(ARRAY[[1],[2,3]])").is_null());
+    Value decimal_args[] = {value_decimal({"12345678901234567890.129", 24}), value_int(2)};
+    const auto* trunc = pg_funcs.lookup("TRUNC", 5);
+    ASSERT_NE(trunc, nullptr);
+    auto truncated = trunc->impl(decimal_args, 2, pg_parser.arena());
+    ASSERT_EQ(truncated.tag, Value::TAG_DECIMAL);
+    EXPECT_EQ(std::string(truncated.str_val.ptr, truncated.str_val.len), "12345678901234567890.12");
     EXPECT_EQ(eval_select_pg("SELECT ARRAY_POSITION(ARRAY[1,2],1.0)").int_val, 1);
     EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY_REMOVE(ARRAY[1,2],1.0))").int_val, 1);
     for (size_t length : {55, 56, 57, 58, 114}) {

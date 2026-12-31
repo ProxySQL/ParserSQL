@@ -313,19 +313,27 @@ inline Value fn_split_part(const Value* args, uint16_t, Arena&) {
 }
 // The local engine represents multidimensional arrays as nested arrays.
 // Derive a rectangular shape and reject mixed or ragged dimensions.
-inline bool array_shape(const Value& value, std::vector<uint32_t>& shape, size_t depth = 0) {
+inline bool array_shape(const Value& value, std::vector<uint32_t>& shape, size_t depth, size_t& rank) {
     if (value.tag != Value::TAG_ARRAY || !value.compound_val || depth >= 6) return false;
     const auto& array = *value.compound_val;
     if (shape.size() == depth) shape.push_back(array.count);
     else if (shape[depth] != array.count) return false;
-    bool nested = array.count && array.elements[0].tag == Value::TAG_ARRAY;
+    const bool nested = array.count && array.elements[0].tag == Value::TAG_ARRAY;
+    if (!nested) {
+        if (rank && rank != depth + 1) return false;
+        rank = depth + 1;
+    } else if (rank && depth + 1 >= rank) return false;
     for (uint32_t i = 0; i < array.count; ++i) {
         const auto& element = array.elements[i];
         if (nested) {
-            if (!array_shape(element, shape, depth + 1)) return false;
+            if (!array_shape(element, shape, depth + 1, rank)) return false;
         } else if (element.is_compound() || shape.size() != depth + 1) return false;
     }
     return true;
+}
+inline bool array_shape(const Value& value, std::vector<uint32_t>& shape) {
+    size_t rank = 0;
+    return array_shape(value, shape, 0, rank);
 }
 inline Value fn_cardinality(const Value* args, uint16_t, Arena&) {
     std::vector<uint32_t> shape;
