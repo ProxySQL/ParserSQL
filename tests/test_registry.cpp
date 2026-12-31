@@ -163,8 +163,8 @@ TEST_F(RegistryTest, ExpandedFunctionsExecute) {
     FunctionRegistry<Dialect::MySQL> mysql;
     FunctionRegistry<Dialect::PostgreSQL> pg;
     mysql.register_builtins(); pg.register_builtins();
-    EXPECT_GE(mysql.size(), 94u);
-    EXPECT_GE(pg.size(), 94u);
+    EXPECT_GE(mysql.size(), 109u);
+    EXPECT_GE(pg.size(), 122u);
     auto* mysql_log = mysql.lookup("LOG", 3);
     auto* pg_log = pg.lookup("LOG", 3);
     ASSERT_NE(mysql_log, nullptr); ASSERT_NE(pg_log, nullptr);

@@ -283,7 +283,12 @@ inline bool same_array_element(const Value& a, const Value& b) {
         case Value::TAG_UINT64: return a.uint_val == b.uint_val;
         case Value::TAG_BOOL: return a.bool_val == b.bool_val;
         case Value::TAG_DOUBLE: return a.double_val == b.double_val || (std::isnan(a.double_val) && std::isnan(b.double_val));
-        case Value::TAG_STRING: case Value::TAG_BYTES: return a.str_val == b.str_val;
+        case Value::TAG_STRING: case Value::TAG_BYTES: return text_view(a) == text_view(b);
+        case Value::TAG_DATE: return a.date_val == b.date_val;
+        case Value::TAG_TIME: return a.time_val == b.time_val;
+        case Value::TAG_DATETIME: return a.datetime_val == b.datetime_val;
+        case Value::TAG_TIMESTAMP: return a.timestamp_val == b.timestamp_val;
+        case Value::TAG_DECIMAL: return a.to_double() == b.to_double();
         default: return false;
     }
 }

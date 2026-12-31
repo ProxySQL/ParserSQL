@@ -4,6 +4,9 @@
 #include "sql_engine/functions/string.h"
 #include "sql_engine/functions/datetime.h"
 #include "sql_engine/functions/extra.h"
+#include "sql_engine/functions/encoding.h"
+#include "sql_engine/functions/mysql_extra.h"
+#include "sql_engine/functions/pg_extra.h"
 #include "sql_parser/common.h"
 
 namespace sql_engine {
@@ -86,8 +89,8 @@ void register_string(FunctionRegistry<D>& reg) {
     reg.register_function(entry("RTRIM",       functions::fn_rtrim,       1, 1));
     reg.register_function(entry("REPLACE",     functions::fn_replace,     3, 3));
     reg.register_function(entry("REVERSE",     functions::fn_reverse,     1, 1));
-    reg.register_function(entry("LEFT",        functions::fn_left,        2, 2));
-    reg.register_function(entry("RIGHT",       functions::fn_right,       2, 2));
+    reg.register_function(entry("LEFT",        D == Dialect::MySQL ? functions::fn_left : functions::fn_pg_left, 2, 2));
+    reg.register_function(entry("RIGHT",       D == Dialect::MySQL ? functions::fn_right : functions::fn_pg_right, 2, 2));
     reg.register_function(entry("LPAD",        functions::fn_lpad,        3, 3));
     reg.register_function(entry("RPAD",        functions::fn_rpad,        3, 3));
     reg.register_function(entry("REPEAT",      functions::fn_repeat,      2, 2));
@@ -153,6 +156,21 @@ void FunctionRegistry<Dialect::MySQL>::register_builtins() {
     register_function(entry("ELT", functions::fn_mysql_elt, 2, 255));
     register_function(entry("FIND_IN_SET", functions::fn_mysql_find_in_set, 2, 2));
     register_function(entry("SUBSTRING_INDEX", functions::fn_mysql_substring_index, 3, 3));
+    register_function(entry("ISNULL", functions::fn_mysql_isnull, 1, 1));
+    register_function(entry("INTERVAL", functions::fn_mysql_interval, 2, 255));
+    register_function(entry("CHAR", functions::fn_mysql_char, 1, 255));
+    register_function(entry("INSERT", functions::fn_mysql_insert, 4, 4));
+    register_function(entry("MAKE_SET", functions::fn_mysql_make_set, 2, 255));
+    register_function(entry("EXPORT_SET", functions::fn_mysql_export_set, 3, 5));
+    register_function(entry("QUOTE", functions::fn_mysql_quote, 1, 1));
+    register_function(entry("FIELD", functions::fn_mysql_field, 2, 255));
+    register_function(entry("MAKEDATE", functions::fn_mysql_makedate, 2, 2));
+    register_function(entry("MAKETIME", functions::fn_mysql_maketime, 3, 3));
+    register_function(entry("LAST_DAY", functions::fn_mysql_last_day, 1, 1));
+    register_function(entry("SEC_TO_TIME", functions::fn_mysql_sec_to_time, 1, 1));
+    register_function(entry("TIME_TO_SEC", functions::fn_mysql_time_to_sec, 1, 1));
+    register_function(entry("TO_BASE64", functions::fn_to_base64, 1, 1));
+    register_function(entry("FROM_BASE64", functions::fn_from_base64, 1, 1));
 }
 
 // ----- PostgreSQL register_builtins -----
@@ -188,6 +206,35 @@ void FunctionRegistry<Dialect::PostgreSQL>::register_builtins() {
     register_function(entry("NUM_NULLS", functions::fn_num_nulls, 1, 255));
     register_function(entry("NUM_NONNULLS", functions::fn_num_nonnulls, 1, 255));
     register_function(entry("STARTS_WITH", functions::fn_starts_with, 2, 2));
+
+    register_function(entry("GCD", functions::fn_pg_gcd, 2, 2));
+    register_function(entry("LCM", functions::fn_pg_lcm, 2, 2));
+    register_function(entry("DIV", functions::fn_pg_div, 2, 2));
+    register_function(entry("SIND", functions::fn_math<Dialect::PostgreSQL, functions::sin_degrees>, 1, 1));
+    register_function(entry("COSD", functions::fn_math<Dialect::PostgreSQL, functions::cos_degrees>, 1, 1));
+    register_function(entry("TAND", functions::fn_pg_degrees_math<functions::tan_degrees>, 1, 1));
+    register_function(entry("COTD", functions::fn_pg_degrees_math<functions::cot_degrees>, 1, 1));
+    register_function(entry("ASIND", functions::fn_math<Dialect::PostgreSQL, functions::asin_degrees>, 1, 1));
+    register_function(entry("ACOSD", functions::fn_math<Dialect::PostgreSQL, functions::acos_degrees>, 1, 1));
+    register_function(entry("ATAND", functions::fn_math<Dialect::PostgreSQL, functions::atan_degrees>, 1, 1));
+    register_function(entry("ATAN2D", functions::fn_pg_atan2d, 2, 2));
+    register_function(entry("TO_HEX", functions::fn_to_hex, 1, 1));
+    register_function(entry("ENCODE", functions::fn_pg_encode, 2, 2));
+    register_function(entry("DECODE", functions::fn_pg_decode, 2, 2));
+    register_function(entry("GET_BYTE", functions::fn_pg_byte_access<false, false>, 2, 2));
+    register_function(entry("SET_BYTE", functions::fn_pg_byte_access<false, true>, 3, 3));
+    register_function(entry("GET_BIT", functions::fn_pg_byte_access<true, false>, 2, 2));
+    register_function(entry("SET_BIT", functions::fn_pg_byte_access<true, true>, 3, 3));
+    register_function(entry("BIT_COUNT", functions::fn_pg_bit_count, 1, 1));
+    register_function(entry("ARRAY_APPEND", functions::fn_array_push<false>, 2, 2));
+    register_function(entry("ARRAY_PREPEND", functions::fn_array_push<true>, 2, 2));
+    register_function(entry("ARRAY_CAT", functions::fn_array_cat, 2, 2));
+    register_function(entry("ARRAY_REMOVE", functions::fn_array_edit<false>, 2, 2));
+    register_function(entry("ARRAY_REPLACE", functions::fn_array_edit<true>, 3, 3));
+    register_function(entry("ARRAY_POSITIONS", functions::fn_array_positions, 2, 2));
+    register_function(entry("TRIM_ARRAY", functions::fn_array_trim, 2, 2));
+    register_function(entry("MAKE_DATE", functions::fn_pg_make_date, 3, 3));
+    register_function(entry("MAKE_TIME", functions::fn_pg_make_time, 3, 3));
     // No IFNULL or IF in PostgreSQL
 }
 

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "sql_engine/expression_eval.h"
 #include "sql_engine/function_registry.h"
+#include "sql_engine/datetime_parse.h"
 #include "sql_parser/parser.h"
 #include "sql_parser/common.h"
 #include <string>
@@ -421,4 +422,68 @@ TEST_F(EvalIntegrationTest, ExpandedBuiltinCallsThroughParser) {
     EXPECT_TRUE(eval_select_pg("SELECT LOG(0, 10)").is_null());
     EXPECT_TRUE(eval_select_mysql("SELECT ACOS()").is_null());
     EXPECT_TRUE(eval_select_pg("SELECT LOG(1,2,3)").is_null());
+}
+
+TEST_F(EvalIntegrationTest, MoreMySQLBuiltins) {
+    EXPECT_EQ(eval_select_mysql("SELECT ISNULL(NULL)").int_val, 1);
+    EXPECT_EQ(eval_select_mysql("SELECT INTERVAL(5,1,5,10)").int_val, 2);
+    EXPECT_EQ(str(eval_select_mysql("SELECT HEX(CHAR(65, NULL, 256))")), "410100");
+    EXPECT_EQ(str(eval_select_mysql("SELECT INSERT('abc', 2, 1, 'xy')")), "axyc");
+    EXPECT_EQ(str(eval_select_mysql("SELECT LEFT('ébc', 1)")), "é");
+    EXPECT_EQ(str(eval_select_mysql("SELECT RIGHT('abé', 1)")), "é");
+    EXPECT_TRUE(eval_select_mysql("SELECT LEFT(1, 2)").is_null());
+    EXPECT_EQ(str(eval_select_mysql("SELECT INSERT('ébc', 2, 1, 'xy')")), "éxyc");
+    EXPECT_EQ(str(eval_select_mysql("SELECT MAKE_SET(5, 'a', 'b', 'c')")), "a,c");
+    EXPECT_EQ(str(eval_select_mysql("SELECT EXPORT_SET(5, 'Y', 'N', ',', 4)")), "Y,N,Y,N");
+    EXPECT_EQ(str(eval_select_mysql("SELECT QUOTE('abc')")), "'abc'");
+    EXPECT_EQ(eval_select_mysql("SELECT FIELD('b','a','b','c')").int_val, 2);
+    EXPECT_EQ(eval_select_mysql("SELECT MAKEDATE(2024,60)").date_val, datetime_parse::days_since_epoch(2024,2,29));
+    EXPECT_EQ(eval_select_mysql("SELECT LAST_DAY('2024-02-01')").date_val, datetime_parse::days_since_epoch(2024,2,29));
+    EXPECT_TRUE(eval_select_mysql("SELECT LAST_DAY('2024-02-31')").is_null());
+    EXPECT_DOUBLE_EQ(eval_select_mysql("SELECT TIME_TO_SEC(SEC_TO_TIME(1234.5))").double_val, 1234.5);
+    EXPECT_DOUBLE_EQ(eval_select_mysql("SELECT TIME_TO_SEC(MAKETIME(-1,2,3.5))").double_val, -3723.5);
+    EXPECT_DOUBLE_EQ(eval_select_mysql("SELECT TIME_TO_SEC('-01:02:03.5')").double_val, -3723.5);
+    EXPECT_TRUE(eval_select_mysql("SELECT TIME_TO_SEC('12:00:00x')").is_null());
+    EXPECT_EQ(str(eval_select_mysql("SELECT TO_BASE64('abc')")), "YWJj");
+    EXPECT_EQ(str(eval_select_mysql("SELECT HEX(FROM_BASE64('YWJj'))")), "616263");
+    EXPECT_TRUE(eval_select_mysql("SELECT FROM_BASE64('a===')").is_null());
+    EXPECT_TRUE(eval_select_mysql("SELECT FROM_BASE64('aGk')").is_null());
+}
+
+TEST_F(EvalIntegrationTest, MorePostgreSQLBuiltins) {
+    EXPECT_EQ(eval_select_pg("SELECT GCD(1071,462)").int_val, 21);
+    EXPECT_EQ(eval_select_pg("SELECT LCM(1071,462)").int_val, 23562);
+    EXPECT_EQ(eval_select_pg("SELECT DIV(-9,4)").int_val, -2);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT SIND(30)").double_val, 0.5);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT COSD(90)").double_val, 0.0);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT TAND(45)").double_val, 1.0);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT COTD(45)").double_val, 1.0);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT ASIND(0.5)").double_val, 30.0);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT ACOSD(-0.5)").double_val, 120.0);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT ATAND(1)").double_val, 45.0);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT ATAN2D(1,1)").double_val, 45.0);
+    EXPECT_EQ(str(eval_select_pg("SELECT TO_HEX(255)")), "ff");
+    EXPECT_EQ(str(eval_select_pg("SELECT LEFT('ébcd', -2)")), "éb");
+    EXPECT_EQ(str(eval_select_pg("SELECT RIGHT('éabcd', -2)")), "bcd");
+    EXPECT_EQ(str(eval_select_pg("SELECT ENCODE(DECODE('ff00','hex'),'base64')")), "/wA=");
+    EXPECT_EQ(str(eval_select_pg("SELECT ENCODE(DECODE('/wA=','base64'),'hex')")), "ff00");
+    EXPECT_EQ(str(eval_select_pg("SELECT ENCODE(DECODE('abc','escape'),'escape')")), "abc");
+    EXPECT_TRUE(eval_select_pg("SELECT DECODE('ff0','hex')").is_null());
+    EXPECT_EQ(eval_select_pg("SELECT GET_BYTE(DECODE('f1','hex'),0)").int_val, 241);
+    EXPECT_EQ(eval_select_pg("SELECT GET_BIT(DECODE('01','hex'),0)").int_val, 1);
+    EXPECT_EQ(str(eval_select_pg("SELECT ENCODE(SET_BIT(DECODE('00','hex'),7,1),'hex')")), "80");
+    EXPECT_EQ(str(eval_select_pg("SELECT ENCODE(SET_BYTE(DECODE('00','hex'),0,42),'hex')")), "2a");
+    EXPECT_EQ(eval_select_pg("SELECT BIT_COUNT(DECODE('ff0f','hex'))").int_val, 12);
+    EXPECT_TRUE(eval_select_pg("SELECT GET_BYTE(DECODE('ff','hex'),1)").is_null());
+    EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY_APPEND(ARRAY[1,2],3))").int_val, 3);
+    EXPECT_EQ(eval_select_pg("SELECT ARRAY_POSITION(ARRAY_PREPEND(3,ARRAY[1,2]),3)").int_val, 1);
+    EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY_CAT(ARRAY[1,2],ARRAY[3,4]))").int_val, 4);
+    EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY_REMOVE(ARRAY[1,NULL,2,NULL],NULL))").int_val, 2);
+    EXPECT_EQ(eval_select_pg("SELECT ARRAY_POSITION(ARRAY_REPLACE(ARRAY[1,2,3],2,5),5)").int_val, 2);
+    EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY_POSITIONS(ARRAY[1,2,1],1))").int_val, 2);
+    EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(TRIM_ARRAY(ARRAY[1,2,3],2))").int_val, 1);
+    EXPECT_TRUE(eval_select_pg("SELECT TRIM_ARRAY(ARRAY[1],2)").is_null());
+    EXPECT_EQ(eval_select_pg("SELECT MAKE_DATE(2024,2,29)").date_val, datetime_parse::days_since_epoch(2024,2,29));
+    EXPECT_TRUE(eval_select_pg("SELECT MAKE_DATE(2023,2,29)").is_null());
+    EXPECT_EQ(eval_select_pg("SELECT MAKE_TIME(1,2,3.5)").time_val, 3723500000LL);
 }
