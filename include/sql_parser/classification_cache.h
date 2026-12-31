@@ -31,7 +31,7 @@ class ClassificationCache {
     static_assert(Fields > 0 && Fields <= 32, "A field uses one validity bit");
 public:
     static constexpr uint32_t default_size = 4096;
-    static constexpr uint32_t default_key_length = 2048;
+    static constexpr uint32_t default_key_length = 16384;
 
 private:
     struct Entry {
