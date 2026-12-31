@@ -748,8 +748,11 @@ Value evaluate_expression(const AstNode* expr,
         const FunctionEntry* entry = functions.lookup(name.ptr, name.len);
         if (!entry) return value_null();
 
-        // Evaluate arguments into a stack buffer
+        // Evaluate arguments into a stack buffer. Reject unsupported arity
+        // before any function accesses its arguments.
         constexpr uint32_t MAX_ARGS = 64;
+        const uint32_t count = detail::child_count(expr);
+        if (count < entry->min_args || count > entry->max_args || count > MAX_ARGS) return value_null();
         // Use aligned storage to avoid Value default-construction issues
         alignas(Value) char args_storage[MAX_ARGS * sizeof(Value)];
         Value* args = reinterpret_cast<Value*>(args_storage);

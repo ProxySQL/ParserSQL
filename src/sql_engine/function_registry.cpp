@@ -3,6 +3,7 @@
 #include "sql_engine/functions/comparison.h"
 #include "sql_engine/functions/string.h"
 #include "sql_engine/functions/datetime.h"
+#include "sql_engine/functions/extra.h"
 #include "sql_parser/common.h"
 
 namespace sql_engine {
@@ -93,6 +94,28 @@ void register_string(FunctionRegistry<D>& reg) {
     reg.register_function(entry("SPACE",       functions::fn_space,       1, 1));
 }
 
+template <Dialect D>
+void register_extra_functions(FunctionRegistry<D>& reg) {
+    reg.register_function(entry("ACOS", functions::fn_math<D, std::acos>, 1, 1));
+    reg.register_function(entry("ASIN", functions::fn_math<D, std::asin>, 1, 1));
+    reg.register_function(entry("ATAN", functions::fn_atan<D>, 1, D == Dialect::MySQL ? 2 : 1));
+    reg.register_function(entry("ATAN2", functions::fn_atan2<D>, 2, 2));
+    reg.register_function(entry("COS", functions::fn_math<D, std::cos>, 1, 1));
+    reg.register_function(entry("COT", functions::fn_math<D, functions::cotangent>, 1, 1));
+    reg.register_function(entry("SIN", functions::fn_math<D, std::sin>, 1, 1));
+    reg.register_function(entry("TAN", functions::fn_math<D, std::tan>, 1, 1));
+    reg.register_function(entry("EXP", functions::fn_math<D, std::exp>, 1, 1));
+    reg.register_function(entry("LN", functions::fn_math<D, std::log>, 1, 1));
+    reg.register_function(entry("LOG", functions::fn_log<D>, 1, 2));
+    reg.register_function(entry("LOG10", functions::fn_math<D, std::log10>, 1, 1));
+    reg.register_function(entry("DEGREES", functions::fn_math<D, functions::degrees>, 1, 1));
+    reg.register_function(entry("RADIANS", functions::fn_math<D, functions::radians>, 1, 1));
+    reg.register_function(entry("PI", functions::fn_pi, 0, 0));
+    reg.register_function(entry("CHARACTER_LENGTH", functions::fn_char_length, 1, 1));
+    reg.register_function(entry("OCTET_LENGTH", functions::fn_octet_length, 1, 1));
+    reg.register_function(entry("BIT_LENGTH", functions::fn_bit_length, 1, 1));
+}
+
 } // anonymous namespace
 
 // ----- MySQL register_builtins -----
@@ -103,10 +126,33 @@ void FunctionRegistry<Dialect::MySQL>::register_builtins() {
     register_comparison(*this);
     register_string(*this);
     register_datetime(*this);
+    register_extra_functions(*this);
 
     // MySQL-specific
     register_function(entry("IFNULL", functions::fn_ifnull, 2, 2));
     register_function(entry("IF",     functions::fn_if,     3, 3));
+    register_function(entry("ASCII", functions::fn_ascii, 1, 1));
+    register_function(entry("BIN", functions::fn_bin, 1, 1));
+    register_function(entry("BIT_COUNT", functions::fn_bit_count, 1, 1));
+    register_function(entry("HEX", functions::fn_hex, 1, 1));
+    register_function(entry("UNHEX", functions::fn_unhex, 1, 1));
+    register_function(entry("INSTR", functions::fn_instr, 2, 2));
+    register_function(entry("LOCATE", functions::fn_locate, 2, 3));
+    register_function(entry("POSITION", functions::fn_locate, 2, 2));
+    register_function(entry("STRCMP", functions::fn_strcmp, 2, 2));
+    register_function(entry("MID", functions::fn_substring, 2, 3));
+    register_function(entry("LOG2", functions::fn_math<Dialect::MySQL, functions::log2_value>, 1, 1));
+    register_function(entry("DAYOFYEAR", functions::fn_mysql_dayofyear, 1, 1));
+    register_function(entry("DAYOFWEEK", functions::fn_mysql_dayofweek, 1, 1));
+    register_function(entry("WEEKDAY", functions::fn_mysql_weekday, 1, 1));
+    register_function(entry("QUARTER", functions::fn_mysql_quarter, 1, 1));
+    register_function(entry("MICROSECOND", functions::fn_mysql_microsecond, 1, 1));
+    register_function(entry("DATE", functions::fn_mysql_date, 1, 1));
+    register_function(entry("CRC32", functions::fn_mysql_crc32, 1, 1));
+    register_function(entry("ORD", functions::fn_mysql_ord, 1, 1));
+    register_function(entry("ELT", functions::fn_mysql_elt, 2, 255));
+    register_function(entry("FIND_IN_SET", functions::fn_mysql_find_in_set, 2, 2));
+    register_function(entry("SUBSTRING_INDEX", functions::fn_mysql_substring_index, 3, 3));
 }
 
 // ----- PostgreSQL register_builtins -----
@@ -117,6 +163,31 @@ void FunctionRegistry<Dialect::PostgreSQL>::register_builtins() {
     register_comparison(*this);
     register_string(*this);
     register_datetime(*this);
+    register_extra_functions(*this);
+    register_function(entry("ASCII", functions::fn_pg_ascii, 1, 1));
+    register_function(entry("CHR", functions::fn_chr, 1, 1));
+    register_function(entry("STRPOS", functions::fn_instr, 2, 2));
+    register_function(entry("POSITION", functions::fn_locate, 2, 2));
+    register_function(entry("SPLIT_PART", functions::fn_split_part, 3, 3));
+    register_function(entry("CBRT", functions::fn_math<Dialect::PostgreSQL, functions::cbrt_value>, 1, 1));
+    register_function(entry("TRUNC", functions::fn_pg_trunc, 1, 2));
+    register_function(entry("CARDINALITY", functions::fn_cardinality, 1, 1));
+    register_function(entry("ARRAY_LENGTH", functions::fn_array_length, 2, 2));
+    register_function(entry("ARRAY_LOWER", functions::fn_array_lower, 2, 2));
+    register_function(entry("ARRAY_UPPER", functions::fn_array_upper, 2, 2));
+    register_function(entry("ARRAY_NDIMS", functions::fn_array_ndims, 1, 1));
+    register_function(entry("ARRAY_POSITION", functions::fn_array_position, 2, 3));
+    register_function(entry("QUOTE_LITERAL", functions::fn_quote_literal, 1, 1));
+    register_function(entry("QUOTE_NULLABLE", functions::fn_quote_nullable, 1, 1));
+    register_function(entry("SINH", functions::fn_math<Dialect::PostgreSQL, std::sinh>, 1, 1));
+    register_function(entry("COSH", functions::fn_math<Dialect::PostgreSQL, std::cosh>, 1, 1));
+    register_function(entry("TANH", functions::fn_math<Dialect::PostgreSQL, std::tanh>, 1, 1));
+    register_function(entry("ASINH", functions::fn_math<Dialect::PostgreSQL, std::asinh>, 1, 1));
+    register_function(entry("ACOSH", functions::fn_math<Dialect::PostgreSQL, std::acosh>, 1, 1));
+    register_function(entry("ATANH", functions::fn_math<Dialect::PostgreSQL, std::atanh>, 1, 1));
+    register_function(entry("NUM_NULLS", functions::fn_num_nulls, 1, 255));
+    register_function(entry("NUM_NONNULLS", functions::fn_num_nonnulls, 1, 255));
+    register_function(entry("STARTS_WITH", functions::fn_starts_with, 2, 2));
     // No IFNULL or IF in PostgreSQL
 }
 

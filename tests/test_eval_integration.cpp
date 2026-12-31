@@ -405,3 +405,20 @@ TEST_F(EvalIntegrationTest, NullArithmeticPropagation) {
     auto v = eval_select_mysql("SELECT NULL + 1");
     EXPECT_TRUE(v.is_null());
 }
+
+TEST_F(EvalIntegrationTest, ExpandedBuiltinCallsThroughParser) {
+    EXPECT_DOUBLE_EQ(eval_select_mysql("SELECT COS(0)").double_val, 1.0);
+    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT LOG(100)").double_val, 2.0);
+    EXPECT_EQ(eval_select_mysql("SELECT BIT_COUNT(15)").int_val, 4);
+    EXPECT_EQ(str(eval_select_pg("SELECT CHR(65)")), "A");
+    EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY[1,2,3])").int_val, 3);
+    EXPECT_EQ(eval_select_pg("SELECT ARRAY_POSITION(ARRAY[1,NULL,3], NULL)").int_val, 2);
+    EXPECT_EQ(eval_select_mysql("SELECT WEEKDAY('2026-12-28')").int_val, 0);
+    EXPECT_EQ(eval_select_mysql("SELECT DAYOFYEAR('2024-12-31')").int_val, 366);
+    EXPECT_EQ(eval_select_mysql("SELECT CRC32('123456789')").uint_val, 0xcbf43926u);
+    EXPECT_EQ(str(eval_select_mysql("SELECT SUBSTRING_INDEX('a:b:c', ':', -2)")), "b:c");
+    EXPECT_EQ(eval_select_pg("SELECT NUM_NONNULLS(1, NULL, 3)").int_val, 2);
+    EXPECT_TRUE(eval_select_pg("SELECT LOG(0, 10)").is_null());
+    EXPECT_TRUE(eval_select_mysql("SELECT ACOS()").is_null());
+    EXPECT_TRUE(eval_select_pg("SELECT LOG(1,2,3)").is_null());
+}
