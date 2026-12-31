@@ -1703,7 +1703,7 @@ private:
         if (tok_.peek().type == TokenType::TK_USING) {
             tok_.skip();
             Token charset = tok_.next_token();
-            if (!mysql_identifier_token(charset) && !keyword(charset, "BINARY")) return syntax_error();
+            if (charset.type != TokenType::TK_STRING && !mysql_identifier_token(charset) && !keyword(charset, "BINARY")) return syntax_error();
             node->type = NodeType::NODE_MYSQL_CHAR_USING;
             node->set_value(charset.source);
         }
@@ -2548,11 +2548,12 @@ private:
 
     AstNode* parse_position() {
         tok_.skip(); // (
-        AstNode* needle = parse_json_xml_restricted();
+        AstNode* needle = D == Dialect::MySQL ? parse_complete(Precedence::BIT_OR) : parse_json_xml_restricted();
         if (!restricted_scalar(needle) || tok_.peek().type != TokenType::TK_IN) return syntax_error();
         tok_.skip();
-        AstNode* haystack = parse_json_xml_restricted();
-        if (!restricted_scalar(haystack) || tok_.peek().type != TokenType::TK_RPAREN) return syntax_error();
+        AstNode* haystack = D == Dialect::MySQL ? parse_complete() : parse_json_xml_restricted();
+        if (!(D == Dialect::MySQL ? mysql_value_expression(haystack) : restricted_scalar(haystack)) ||
+            tok_.peek().type != TokenType::TK_RPAREN) return syntax_error();
         tok_.skip();
         AstNode* node = make_node(arena_, D == Dialect::MySQL ? NodeType::NODE_MYSQL_POSITION : NodeType::NODE_PG_POSITION);
         if (!node) return syntax_error();
@@ -2641,6 +2642,7 @@ private:
         if constexpr (D == Dialect::MySQL) {
             if (!node->first_child || (node->first_child->next_sibling && !(node->flags & 2)) ||
                 (node->first_child->next_sibling && node->first_child->next_sibling->next_sibling)) return syntax_error();
+            if ((node->flags & 1) && !(node->flags & 2) && direction.empty()) return syntax_error();
             if (!(node->flags & 1)) {
                 if (!direction.empty() || node->first_child->next_sibling) return syntax_error();
                 node->type = NodeType::NODE_FUNCTION_CALL;

@@ -94,3 +94,21 @@ TEST(FunctionAnalysis, ReservedNamesAndJsonValueSyntax) {
     EXPECT_TRUE(pg.complete);
     EXPECT_EQ(pg.names, (std::vector<std::string>{"pg_collation_for", "f"}));
 }
+
+TEST(FunctionAnalysis, BareNamesInStatementContext) {
+    EXPECT_TRUE(analyze<Dialect::MySQL>("LOAD DATA INFILE 'x' INTO TABLE t (`CURRENT_TIMESTAMP`)").names.empty());
+    EXPECT_TRUE(analyze<Dialect::PostgreSQL>("SET application_name TO current_schema").names.empty());
+    const auto ddl = analyze<Dialect::MySQL>("CREATE TABLE t (ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE LOCALTIME)");
+    EXPECT_TRUE(ddl.complete);
+    EXPECT_EQ(ddl.names, (std::vector<std::string>{"CURRENT_TIMESTAMP", "LOCALTIME"}));
+    const auto ordering = analyze<Dialect::PostgreSQL>("SELECT f() OFFSET i() LIMIT h()");
+    EXPECT_TRUE(ordering.complete);
+    EXPECT_EQ(ordering.names, (std::vector<std::string>{"f", "h", "i"}));
+}
+
+TEST(FunctionAnalysis, MySQLSpecialFunctionOperands) {
+    EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT POSITION('a' IN s COLLATE utf8mb4_bin)").complete);
+    EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT CHAR(65 USING 'utf8mb4')").complete);
+    EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT TRIM(FROM s)").complete);
+    EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT TRIM(BOTH FROM s), TRIM('x' FROM s)").complete);
+}

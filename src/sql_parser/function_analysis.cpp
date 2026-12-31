@@ -62,6 +62,12 @@ std::string function_name(const AstNode& node, Dialect dialect) {
             }
             return {};
         }
+        case NodeType::NODE_MYSQL_DDL_SYNTAX: {
+            for (std::string_view value : {"CURRENT_TIMESTAMP", "LOCALTIME", "LOCALTIMESTAMP"}) {
+                if (node.value().equals_ci(value.data(), value.size())) return std::string(value);
+            }
+            return {};
+        }
         case NodeType::NODE_MYSQL_GROUP_CONCAT:
         case NodeType::NODE_MYSQL_SUBSTRING:
         case NodeType::NODE_MYSQL_JSON_AGGREGATE:
@@ -104,7 +110,7 @@ void collect(Dialect dialect, const ParseResult& parsed, AstWalkLimits& limits,
         (dialect == Dialect::PostgreSQL && parsed.stmt_type == StmtType::DO_STMT)) {
         result.complete = false;
     }
-    const auto walked = walk_ast(parsed.ast, [&](const AstNode& node, const AstVisitContext&) {
+    const auto walked = walk_ast(parsed.ast, [&](const AstNode& node, const AstVisitContext& context) {
         // Calling a procedure or defining a procedural body can hide further calls.
         if (node.type == NodeType::NODE_CALL_STMT || node.type == NodeType::NODE_MYSQL_CREATE_PROCEDURE ||
             (node.type == NodeType::NODE_PG_COMMAND_STMT && node.value().equals_ci("EXECUTE", 7)))
@@ -117,6 +123,12 @@ void collect(Dialect dialect, const ParseResult& parsed, AstWalkLimits& limits,
                 }
             }
         }
+        // LOAD DATA column targets and PostgreSQL SET operands are names,
+        // even when their spelling resembles a bare value function.
+        if (node.type == NodeType::NODE_COLUMN_REF &&
+            ((context.parent && context.parent->type == NodeType::NODE_LOAD_DATA_STMT) ||
+             (dialect == Dialect::PostgreSQL && parsed.stmt_type == StmtType::SET)))
+            return AstVisitAction::Continue;
         std::string name = function_name(node, dialect);
         if (!name.empty() && seen.insert(name).second) result.names.push_back(std::move(name));
         return AstVisitAction::Continue;

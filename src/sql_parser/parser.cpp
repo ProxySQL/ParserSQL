@@ -1075,7 +1075,8 @@ ParseResult Parser<D>::parse_load_data() {
                tokenizer_.peek().type != TokenType::TK_EOF) {
             Token col = tokenizer_.next_token();
             if (col.type == TokenType::TK_COMMA) continue;
-            AstNode* column = make_node(arena_, NodeType::NODE_COLUMN_REF, col.text);
+            AstNode* column = make_node_from_token(arena_, NodeType::NODE_COLUMN_REF, col,
+                col.type == TokenType::TK_IDENTIFIER && col.source.ptr != col.text.ptr ? FLAG_IDENT_DELIMITED : 0);
             if (!column) return refused();
             root_children.add(column);
         }
