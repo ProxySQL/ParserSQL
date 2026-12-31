@@ -469,3 +469,18 @@ TEST_F(ExpressionTest, MySqlLogicalAndAndNullSafeEqualityPrecedence) {
     ASSERT_EQ(right->type, NodeType::NODE_BINARY_OP);
     EXPECT_EQ(std::string(right->value_ptr, right->value_len), "<=>");
 }
+
+TEST_F(ExpressionTest, MySQLIntervalUnitAliases) {
+    for (const char* unit : {"YEAR", "QUARTER", "MONTH", "WEEK", "DAY", "HOUR", "MINUTE", "SECOND"}) {
+        std::string sql = "SELECT DATE_ADD(d, INTERVAL f() SQL_TSI_";
+        sql += unit;
+        sql += ")";
+        Parser<Dialect::MySQL> parser;
+        auto parsed = parser.parse(sql.data(), sql.size());
+        ASSERT_TRUE(parsed.ok() && parsed.full_input) << sql;
+        Emitter<Dialect::MySQL> emitter(parser.arena());
+        emitter.emit(parsed.ast);
+        const auto emitted = emitter.result();
+        EXPECT_NE(std::string(emitted.ptr, emitted.len).find(std::string("SQL_TSI_") + unit), std::string::npos);
+    }
+}
