@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "sql_parser/tokenizer.h"
+#include <vector>
 
 using namespace sql_parser;
 
@@ -457,4 +458,51 @@ TEST_F(MySQLTokenizerTest, ConsumedEndAndCommentTracking) {
     tok.reset(sql, strlen(sql));
     EXPECT_EQ(tok.consumed_token_end(), sql);
     EXPECT_FALSE(tok.has_comments());
+}
+
+TEST(TokenizerVectorizedStrings, LongQuotedStringsKeepDialectEscapeSemantics) {
+    for (size_t len : {15u, 16u, 31u, 32u, 47u, 48u, 49u, 63u, 64u, 65u, 128u}) {
+        std::string prefix(len, 'x');
+        std::string tail(80, 'y');
+        std::string content = prefix + "''" + tail;
+        std::string query = "'" + content + "'";
+        // Supply exactly the input bytes, with no trailing terminator.
+        std::vector<char> input(query.begin(), query.end());
+        Tokenizer<Dialect::MySQL> mysql;
+        Tokenizer<Dialect::PostgreSQL> pg;
+        auto check = [](auto& tok, const std::vector<char>& bytes, const std::string& expected) {
+            tok.reset(bytes.data(), bytes.size());
+            const Token token = tok.next_token();
+            EXPECT_EQ(token.type, TokenType::TK_STRING);
+            EXPECT_EQ(std::string(token.text.ptr, token.text.len), expected);
+            EXPECT_EQ(token.source.len, bytes.size());
+            EXPECT_EQ(tok.next_token().type, TokenType::TK_EOF);
+        };
+        check(mysql, input, content);
+        check(pg, input, content);
+
+        content = prefix + "\\'" + tail;
+        query = "'" + content + "'";
+        input.assign(query.begin(), query.end());
+        check(mysql, input, content);
+        query = "E'" + content + "'";
+        input.assign(query.begin(), query.end());
+        check(pg, input, content);
+
+        content = prefix + "\\" + tail;
+        query = "'" + content + "'";
+        input.assign(query.begin(), query.end());
+        mysql.set_mysql_backslash_escapes(false);
+        check(mysql, input, content);
+        check(pg, input, content);
+        content = prefix + "\"\"" + tail;
+        query = "\"" + content + "\"";
+        input.assign(query.begin(), query.end());
+        check(mysql, input, content);
+
+        query = "'" + prefix + tail;
+        input.assign(query.begin(), query.end());
+        pg.reset(input.data(), input.size());
+        EXPECT_EQ(pg.next_token().type, TokenType::TK_ERROR);
+    }
 }

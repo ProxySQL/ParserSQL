@@ -2,6 +2,7 @@
 #define SQL_PARSER_TOKENIZER_H
 
 #include "sql_parser/token.h"
+#include "sql_parser/detail/byte_scan.h"
 #include "sql_parser/arena.h"
 #include "sql_parser/keywords_mysql.h"
 #include "sql_parser/keywords_pgsql.h"
@@ -1023,6 +1024,8 @@ private:
         ++cursor_;  // skip opening quote
         const char* content_start = cursor_;
         while (cursor_ < end_) {
+            cursor_ = detail::skip_quoted_bytes(cursor_, end_, '\'');
+            if (cursor_ == end_) break;
             if (*cursor_ == '\'') {
                 // Check for doubled single-quote escape ('')
                 if (cursor_ + 1 < end_ && *(cursor_ + 1) == '\'') {
@@ -1054,6 +1057,8 @@ private:
         ++cursor_;
         const char* content_start = cursor_;
         while (cursor_ < end_) {
+            cursor_ = detail::skip_quoted_bytes(cursor_, end_, '"');
+            if (cursor_ == end_) break;
             if (*cursor_ == '"') {
                 if (cursor_ + 1 < end_ && cursor_[1] == '"') {
                     cursor_ += 2;
