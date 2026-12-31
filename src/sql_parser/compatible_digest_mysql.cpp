@@ -1035,7 +1035,7 @@ void end_compression_stage_it(shared_st* shared_st, char* digest_end, stage_1_st
  */
 template <bool Full = false>
 static __attribute__((always_inline)) inline
-void stage_1_parsing(shared_st* shared_st, stage_1_st* stage_1_st, const options* opts, char** fst_cmnt) {
+void stage_1_parsing(shared_st* shared_st, stage_1_st* stage_1_st, const options* opts, char** fst_cmnt, int full_limit = 0) {
     // state required between different iterations of special parsing states
     char* res_final_pos = shared_st->res_init_pos + shared_st->d_max_len - 1;
     cmnt_type_1_st* const cmnt_type_1_st = &stage_1_st->cmnt_type_1_st;
@@ -1066,7 +1066,7 @@ void stage_1_parsing(shared_st* shared_st, stage_1_st* stage_1_st, const options
             // Avoid consuming a preserved comment with insufficient output
             // space. Its copy is atomic in the legacy lexical stage.
             if (cur_st == st_cmnt_type_1 &&
-                shared_st->d_max_len < shared_st->q_len &&
+                shared_st->d_max_len < full_limit &&
                 res_final_pos - shared_st->res_cur_pos < FIRST_COMMENT_MAX_LENGTH) break;
         }
         if (cur_st == st_no_mark_found) {
@@ -2046,16 +2046,26 @@ template <>
 char* CompatibleDigest<Dialect::MySQL>::compute_full(const char* q, int q_len, char** fst_cmnt,
     char* buf, size_t capacity, CompatibleDigestOptions settings) {
     settings.max_query_length = q_len;
-    const size_t upper = buffer_size(q_len, settings);
+    size_t upper = buffer_size(q_len, settings);
     if (!q || !fst_cmnt || *fst_cmnt || !upper) return nullptr;
-    // Short queries use exactly the historical single-buffer implementation.
-    if (upper <= capacity && buf) return compute(q, q_len, fst_cmnt, buf, settings);
-    if (upper <= 1024) return compute(q, q_len, fst_cmnt, nullptr, settings);
+    // Preserved block comments can insert a separator even when the input
+    // contains no whitespace. The legacy bounded entry point keeps its
+    // historical length semantics, but the full entry point needs room for
+    // every such separator (at most one per four input bytes).
+    if (!q_len) return compute(q, q_len, fst_cmnt, buf, settings);
+    if (settings.keep_comment) {
+        upper += static_cast<size_t>(q_len) / 4 + 1;
+        if (upper > INT_MAX) return nullptr;
+    } else {
+        if (upper <= capacity && buf) return compute(q, q_len, fst_cmnt, buf, settings);
+        if (upper <= 1024) return compute(q, q_len, fst_cmnt, nullptr, settings);
+    }
     detail::DigestBuffer buffer(buf, capacity, upper);
     if (!buffer.grow(std::min<size_t>(upper, 1024), 0)) return nullptr;
     auto* res = buffer.data();
-    int usable = static_cast<int>(buffer.capacity() - 1);
-    int d_max_len = std::min(q_len, usable);
+    const int full_limit = static_cast<int>(upper - 1);
+    int usable = static_cast<int>(std::min(buffer.capacity(), upper) - 1);
+    int d_max_len = usable;
     struct shared_st shared {};
     init_shared_st(&shared, q, q_len, d_max_len, res);
     struct stage_1_st first {};
@@ -2065,7 +2075,7 @@ char* CompatibleDigest<Dialect::MySQL>::compute_full(const char* q, int q_len, c
     struct stage_4_st fourth {};
 
     while (true) {
-        stage_1_parsing<true>(&shared, &first, &settings, fst_cmnt);
+        stage_1_parsing<true>(&shared, &first, &settings, fst_cmnt, full_limit);
         if (shared.q_cur_pos >= q_len) break;
         // Keep the lexical state intact and run the historical compression
         // passes once, after the complete input has been consumed.
@@ -2100,8 +2110,8 @@ char* CompatibleDigest<Dialect::MySQL>::compute_full(const char* q, int q_len, c
             *fst_cmnt = nullptr;
             return nullptr;
         }
-        usable = static_cast<int>(buffer.capacity() - 1);
-        shared.d_max_len = std::min(q_len, usable);
+        usable = static_cast<int>(std::min(buffer.capacity(), upper) - 1);
+        shared.d_max_len = usable;
     }
     stage_2_parsing(&shared, &first, &second, &settings);
     stage_3_parsing(&shared, &first, &third, &settings);

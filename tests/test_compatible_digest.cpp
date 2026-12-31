@@ -179,3 +179,32 @@ TEST(CompatibleDigest, FullDigestPreservesLexicalStateAcrossBoundaries) {
         }
     }
 }
+
+TEST(CompatibleDigest, FullDigestPreservesRepeatedBlockComments) {
+    CompatibleDigestOptions opts;
+    opts.keep_comment = true;
+    for (int count : {3, 100, 200, 300, 1000}) {
+        std::string sql = "DELETE FROM t WHERE ";
+        std::string expected = sql;
+        for (int i = 0; i < count; ++i) {
+            sql += "/*x*/1 OR ";
+            expected += "/*x*/ ? OR ";
+        }
+        sql += "1";
+        expected += "?";
+        for (size_t capacity : {size_t(0), size_t(128), size_t(1024), size_t(4096)}) {
+            std::vector<char> buffer(capacity, '\x7f');
+            for (auto dialect : {Dialect::MySQL, Dialect::PostgreSQL}) {
+                char* comment = nullptr;
+                char* result = dialect == Dialect::MySQL
+                    ? CompatibleDigest<Dialect::MySQL>::compute_full(sql.data(), sql.size(), &comment, buffer.data(), capacity, opts)
+                    : CompatibleDigest<Dialect::PostgreSQL>::compute_full(sql.data(), sql.size(), &comment, buffer.data(), capacity, opts);
+                OwnedText owned(result == buffer.data() ? nullptr : result, &std::free);
+                OwnedText owned_comment(comment, &std::free);
+                ASSERT_NE(result, nullptr);
+                EXPECT_STREQ(expected.c_str(), result) << "count=" << count << " capacity=" << capacity;
+                EXPECT_STREQ("x", comment);
+            }
+        }
+    }
+}
