@@ -45,6 +45,23 @@ std::string function_name(const AstNode& node, Dialect dialect) {
             if (node.flags & FLAG_FUNCTION_TABLE) return structured_name(node.first_child, dialect);
             if (node.flags & FLAG_FUNCTION_QUALIFIED) return std::string(view(node.value()));
             return fold_name(view(node.value()), dialect);
+        case NodeType::NODE_COLUMN_REF: {
+            if (node.flags & FLAG_IDENT_DELIMITED) return {};
+            const std::string name = fold_name(view(node.value()), dialect);
+            if (dialect == Dialect::MySQL) {
+                for (std::string_view value : {"CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP",
+                    "CURRENT_USER", "LOCALTIME", "LOCALTIMESTAMP"}) {
+                    if (name == value) return name;
+                }
+            } else {
+                for (std::string_view value : {"current_catalog", "current_date", "current_role",
+                    "current_schema", "current_time", "current_timestamp", "current_user",
+                    "localtime", "localtimestamp", "session_user", "system_user", "user"}) {
+                    if (name == value) return name;
+                }
+            }
+            return {};
+        }
         case NodeType::NODE_MYSQL_GROUP_CONCAT:
         case NodeType::NODE_MYSQL_SUBSTRING:
         case NodeType::NODE_MYSQL_JSON_AGGREGATE:
@@ -84,7 +101,8 @@ void collect(Dialect dialect, const ParseResult& parsed, AstWalkLimits& limits,
     }
     const auto walked = walk_ast(parsed.ast, [&](const AstNode& node, const AstVisitContext&) {
         // Calling a procedure or defining a procedural body can hide further calls.
-        if (node.type == NodeType::NODE_CALL_STMT || node.type == NodeType::NODE_MYSQL_CREATE_PROCEDURE)
+        if (node.type == NodeType::NODE_CALL_STMT || node.type == NodeType::NODE_MYSQL_CREATE_PROCEDURE ||
+            (node.type == NodeType::NODE_PG_COMMAND_STMT && node.value().equals_ci("EXECUTE", 7)))
             result.complete = false;
         if (node.type == NodeType::NODE_PG_DDL_STMT && node.value().equals_ci("CREATE", 6)) {
             for (const AstNode* child = node.first_child; child; child = child->next_sibling) {

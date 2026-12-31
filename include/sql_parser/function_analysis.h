@@ -9,7 +9,7 @@
 namespace sql_parser {
 
 struct FunctionAnalysis {
-    // Unique names in first occurrence order, retaining qualification and
+    // Unique names in AST traversal order, retaining qualification and
     // identifier quoting. The strings remain valid after the arena is reset.
     std::vector<std::string> names;
     bool complete = true;

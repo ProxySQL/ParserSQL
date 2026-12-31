@@ -49,3 +49,20 @@ TEST(FunctionAnalysis, NoCallsAndIncompleteInput) {
     EXPECT_FALSE(analyze<Dialect::PostgreSQL>("DO $$ BEGIN PERFORM f(); END $$").complete);
     EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT f(1)", {1, 1}).complete);
 }
+
+TEST(FunctionAnalysis, BareValueFunctions) {
+    const auto mysql = analyze<Dialect::MySQL>("SELECT CURRENT_TIMESTAMP, `CURRENT_TIMESTAMP`, CURRENT_USER()");
+    EXPECT_TRUE(mysql.complete);
+    EXPECT_EQ(mysql.names, (std::vector<std::string>{"CURRENT_TIMESTAMP", "CURRENT_USER"}));
+    const auto pg = analyze<Dialect::PostgreSQL>("SELECT CURRENT_TIMESTAMP, CURRENT_USER, \"CURRENT_USER\"");
+    EXPECT_TRUE(pg.complete);
+    EXPECT_EQ(pg.names, (std::vector<std::string>{"current_timestamp", "current_user"}));
+}
+
+TEST(FunctionAnalysis, ExplainExecuteIsIncomplete) {
+    const auto no_args = analyze<Dialect::PostgreSQL>("EXPLAIN ANALYZE EXECUTE p");
+    EXPECT_FALSE(no_args.complete);
+    const auto args = analyze<Dialect::PostgreSQL>("EXPLAIN ANALYZE EXECUTE p(f(1))");
+    EXPECT_FALSE(args.complete);
+    EXPECT_EQ(args.names, (std::vector<std::string>{"f"}));
+}
