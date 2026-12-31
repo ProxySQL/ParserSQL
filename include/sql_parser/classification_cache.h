@@ -1,0 +1,278 @@
+#ifndef SQL_PARSER_CLASSIFICATION_CACHE_H
+#define SQL_PARSER_CLASSIFICATION_CACHE_H
+
+// Frequency-based cache machinery from ProxySQL PR #6963.
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <new>
+
+namespace sql_parser {
+
+// A bounded, caller-owned cache of facts derived from a text key: one entry per
+// text, holding all the configured fields. The hash only selects a slot; the complete text (and
+// the context of a field) must match to reuse a value. No lock on hits or misses.
+//
+// Successive consumers of the same text try the last entry before hashing. The caller must keep one cache per thread.
+// A caller that has already hashed the complete text can supply that hash.
+// The field count and hash function are compile-time parameters.
+//
+// A caller configures an exact entry limit and maximum key length. The hash
+// index uses open addressing at <= 50% occupancy, so unrelated digests can
+// coexist even if their initial buckets collide. Metadata and short keys live
+// in contiguous entries; longer keys allocate storage only as needed. When a
+// miss reaches the limit, entries below half the mean hit count are evicted,
+// survivor counts are reset, and the index is rebuilt without tombstones.
+// A size of zero releases the allocation. Tables are allocated on first use
+// and live on the heap, outside the process's static thread-local storage.
+template <unsigned Fields, typename Hash>
+class ClassificationCache {
+    static_assert(Fields > 0 && Fields <= 32, "A field uses one validity bit");
+public:
+    static constexpr uint32_t default_size = 4096;
+    static constexpr uint32_t default_key_length = 16384;
+
+private:
+    struct Entry {
+        static constexpr size_t inline_key_length = 128;
+        uint64_t hash = 0;
+        uint64_t hits = 0;
+        uint32_t length_plus_one = 0;
+        uint32_t valid = 0; // next free entry (index + 1) while unoccupied
+        uint32_t value[Fields];
+        uint32_t context[Fields];
+        uint32_t allocated_length = 0;
+        std::unique_ptr<char[]> long_key;
+        char short_key[inline_key_length];
+
+        const char* key(size_t length) const {
+            return length <= inline_key_length ? short_key : long_key.get();
+        }
+
+        bool set_key(const char* text, size_t length) {
+            if (length <= inline_key_length) {
+                memcpy(short_key, text, length);
+                return true;
+            }
+            if (allocated_length < length) {
+                std::unique_ptr<char[]> next(new (std::nothrow) char[length]);
+                if (!next) return false;
+                long_key = std::move(next);
+                allocated_length = static_cast<uint32_t>(length);
+            }
+            memcpy(long_key.get(), text, length);
+            return true;
+        }
+    };
+
+    struct Table {
+        std::unique_ptr<Entry[]> entries;
+        std::unique_ptr<uint32_t[]> buckets; // zero = empty; otherwise entry index + 1
+        uint64_t total_hits = 0;
+        uint32_t bucket_mask = 0;
+        uint32_t count = 0;
+        uint32_t next_unused = 0;
+        uint32_t free_head = 0;
+    };
+    std::unique_ptr<Table> table;
+    Entry* last = nullptr;
+    uint32_t size = default_size;
+    uint32_t key_length = default_key_length;
+    bool unavailable = false;
+
+    void release() {
+        table.reset();
+        last = nullptr;
+    }
+
+    bool allocate() {
+        if (size == 0 || unavailable) return false;
+        size_t buckets = 2;
+        while (buckets < static_cast<size_t>(size) * 2) buckets <<= 1;
+        std::unique_ptr<Table> next(new (std::nothrow) Table);
+        if (next) {
+            next->entries.reset(new (std::nothrow) Entry[size]);
+            next->buckets.reset(new (std::nothrow) uint32_t[buckets]());
+        }
+        if (!next || !next->entries || !next->buckets) {
+            unavailable = true;
+            return false;
+        }
+        next->bucket_mask = static_cast<uint32_t>(buckets - 1);
+        table = std::move(next);
+        return true;
+    }
+
+    static bool matches(const Entry& entry, const char* text, size_t length) {
+        return entry.length_plus_one == length + 1 && memcmp(entry.key(length), text, length) == 0;
+    }
+
+    uint32_t find_bucket(uint64_t hash, const char* text, size_t length) const {
+        uint32_t bucket = hash & table->bucket_mask;
+        while (const uint32_t id = table->buckets[bucket]) {
+            const Entry& entry = table->entries[id - 1];
+            if (entry.hash == hash && matches(entry, text, length)) break;
+            bucket = (bucket + 1) & table->bucket_mask;
+        }
+        return bucket;
+    }
+
+    void index_entry(uint32_t id) {
+        uint32_t bucket = table->entries[id - 1].hash & table->bucket_mask;
+        while (table->buckets[bucket]) bucket = (bucket + 1) & table->bucket_mask;
+        table->buckets[bucket] = id;
+    }
+
+    // Full tables have no free entries. Round the fractional threshold up
+    // so the strict integer comparison implements hits < average / 2.
+    // If nobody qualifies, evict up to half of the least-used entries to
+    // guarantee space even when all counters are equal (including zero).
+    __attribute__((noinline)) void purge() {
+        const uint64_t divisor = static_cast<uint64_t>(table->count) * 2;
+        const uint64_t threshold = table->total_hits / divisor + (table->total_hits % divisor != 0);
+        uint64_t minimum = UINT64_MAX;
+        uint32_t victims = 0;
+        for (uint32_t i = 0; i < table->next_unused; ++i) {
+            const uint64_t hits = table->entries[i].hits;
+            if (hits < minimum) minimum = hits;
+            victims += hits < threshold;
+        }
+        const bool fallback = victims == 0;
+        uint32_t fallback_limit = (table->count + 1) / 2;
+        last = nullptr;
+        memset(table->buckets.get(), 0, (static_cast<size_t>(table->bucket_mask) + 1) * sizeof(uint32_t));
+        for (uint32_t i = 0; i < table->next_unused; ++i) {
+            Entry& entry = table->entries[i];
+            const bool evict = fallback ? (entry.hits == minimum && fallback_limit != 0) : entry.hits < threshold;
+            entry.hits = 0;
+            if (evict) {
+                if (fallback) --fallback_limit;
+                entry.length_plus_one = 0;
+                entry.valid = table->free_head;
+                table->free_head = i + 1;
+                --table->count;
+            } else {
+                index_entry(i + 1);
+            }
+        }
+        table->total_hits = 0;
+    }
+
+    __attribute__((noinline)) Entry* find_slot(const char* text, size_t length, const uint64_t* known_hash) {
+        if (text == nullptr || length > key_length) return nullptr;
+        if (!table && !allocate()) return nullptr;
+        const uint64_t hash = known_hash != nullptr ? *known_hash : digest_hash(text, length);
+        uint32_t bucket = find_bucket(hash, text, length);
+        const uint32_t existing = table->buckets[bucket];
+        if (existing) {
+            last = &table->entries[existing - 1];
+            return last;
+        }
+        if (table->count == size) {
+            purge();
+            bucket = find_bucket(hash, text, length);
+        }
+        const uint32_t id = table->free_head ? table->free_head : table->next_unused + 1;
+        Entry& entry = table->entries[id - 1];
+        if (!entry.set_key(text, length)) return nullptr;
+        if (table->free_head) table->free_head = entry.valid;
+        else ++table->next_unused;
+        entry.hash = hash;
+        entry.length_plus_one = static_cast<uint32_t>(length) + 1;
+        entry.valid = 0;
+        entry.hits = 0;
+        table->buckets[bucket] = id;
+        ++table->count;
+        last = &entry;
+        return last;
+    }
+
+    __attribute__((always_inline)) inline Entry* find(const char* text, size_t length, const uint64_t* known_hash) {
+        Entry* e = last;
+        if (e != nullptr && text != nullptr && matches(*e, text, length)) return e;
+        return find_slot(text, length, known_hash);
+    }
+
+    template <typename Compute>
+    __attribute__((always_inline)) inline uint32_t lookup(unsigned field, const char* text, size_t length,
+        const uint64_t* known_hash, uint32_t context, Compute&& compute) {
+        if (field >= Fields || size == 0 || unavailable) return compute();
+        const uint32_t bit = 1u << field;
+        Entry* e = find(text, length, known_hash);
+        if (e != nullptr && (e->valid & bit) && e->context[field] == context) {
+            ++e->hits;
+            ++table->total_hits;
+            return e->value[field];
+        }
+        const uint32_t value = compute();
+        // A nested lookup may have evicted the entry, so locate it again.
+        if (e != nullptr && (e = find(text, length, known_hash)) != nullptr) {
+            e->value[field] = value;
+            e->context[field] = context;
+            e->valid |= bit;
+        }
+        return value;
+    }
+
+public:
+    ClassificationCache() = default;
+    ClassificationCache(const ClassificationCache&) = delete;
+    ClassificationCache& operator=(const ClassificationCache&) = delete;
+    ~ClassificationCache() = default;
+
+    // The number of entries (0: no cache) and the longest text kept. New values empty the
+    // cache; the next lookup allocates it again. Values that cannot be used are taken as 0:
+    // larger values disable caching.
+    void configure(size_t slots, size_t max_key_length) {
+        if (slots > (1u << 30) || max_key_length > (1u << 30)) slots = 0;
+        if (slots == size && (max_key_length == key_length || slots == 0)) return;
+        release();
+        size = static_cast<uint32_t>(slots);
+        if (slots != 0) key_length = static_cast<uint32_t>(max_key_length);
+        unavailable = false;
+    }
+
+    // The production callers have NUL-terminated text. Avoid scanning it at
+    // all when disabled, and only inspect enough bytes to determine eligibility.
+    template <typename Compute>
+    uint32_t get_text(unsigned field, const char* text, uint32_t context, Compute&& compute) {
+        if (size == 0 || unavailable || text == nullptr) return compute();
+        const size_t length = strnlen(text, static_cast<size_t>(key_length) + 1);
+        if (length > key_length) return compute();
+        return lookup(field, text, length, nullptr, context, compute);
+    }
+
+    template <typename Compute>
+    uint32_t get_digest(unsigned field, const char* text, uint64_t hash, size_t hash_length,
+        uint32_t context, Compute&& compute) {
+        if (size == 0 || unavailable || text == nullptr) return compute();
+        const size_t length = strnlen(text, static_cast<size_t>(key_length) + 1);
+        if (length > key_length) return compute();
+        // The statistics hash covers at most hash_length bytes. Only reuse
+        // it if it covers the whole key, as all other cache users do.
+        return lookup(field, text, length, length <= hash_length ? &hash : nullptr, context, compute);
+    }
+
+    // 'field' of 'text': the cached value if there is one for this 'context', otherwise what
+    // compute() returns, which is then kept.
+    template <typename Compute>
+    uint32_t get(unsigned field, const char* text, size_t length, uint32_t context, Compute&& compute) {
+        return lookup(field, text, length, nullptr, context, compute);
+    }
+
+    // Hash of the complete cache key.
+    static uint64_t digest_hash(const char* text, size_t length) { return Hash{}(text, length); }
+
+    // The same, for a caller that has digest_hash(text, length) at hand. Another value costs
+    // speed, not correctness: the text would live in one slot for this caller and in another
+    // for the others.
+    template <typename Compute>
+    uint32_t get(unsigned field, const char* text, size_t length, uint64_t hash, uint32_t context,
+        Compute&& compute) {
+        return lookup(field, text, length, &hash, context, compute);
+    }
+};
+
+} // namespace sql_parser
+#endif // SQL_PARSER_CLASSIFICATION_CACHE_H
