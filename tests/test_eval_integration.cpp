@@ -509,6 +509,7 @@ TEST_F(EvalIntegrationTest, ReviewCorrections) {
     auto pg_time = eval_select_pg("SELECT CURRENT_TIME(3)");
     ASSERT_EQ(pg_time.tag, Value::TAG_TIME);
     EXPECT_EQ(pg_time.time_val % 1000, 0);
+    EXPECT_EQ(eval_select_pg("SELECT CURRENT_TIMESTAMP(7)").tag, Value::TAG_DATETIME);
     EXPECT_TRUE(eval_select_mysql("SELECT NOW(7)").is_null());
     EXPECT_TRUE(eval_select_mysql("SELECT NOW(1,2)").is_null());
     EXPECT_TRUE(eval_select_mysql("SELECT DATE('2026-02-30')").is_null());
@@ -531,11 +532,13 @@ TEST_F(EvalIntegrationTest, ReviewCorrections) {
     EXPECT_EQ(eval_select_pg("SELECT ARRAY_LENGTH(ARRAY[[1,2],[3,4]],2)").int_val, 2);
     EXPECT_EQ(eval_select_pg("SELECT ARRAY_POSITION(ARRAY[1,2],1.0)").int_val, 1);
     EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY_REMOVE(ARRAY[1,2],1.0))").int_val, 1);
-    const std::string input(57, 'a');
-    const std::string mysql_query = "SELECT TO_BASE64('" + input + "')";
-    const std::string pg_query = "SELECT ENCODE(DECODE('" + input + "','escape'),'base64')";
-    const auto mysql_encoded = str(eval_select_mysql(mysql_query.c_str()));
-    const auto pg_encoded = str(eval_select_pg(pg_query.c_str()));
-    ASSERT_EQ(mysql_encoded.size(), 76u);
-    EXPECT_EQ(pg_encoded, mysql_encoded + "\n");
+    for (size_t length : {55, 56, 57, 58, 114}) {
+        const std::string input(length, 'a');
+        const std::string mysql_query = "SELECT TO_BASE64('" + input + "')";
+        const std::string pg_query = "SELECT ENCODE(DECODE('" + input + "','escape'),'base64')";
+        const auto mysql_encoded = str(eval_select_mysql(mysql_query.c_str()));
+        const auto pg_encoded = str(eval_select_pg(pg_query.c_str()));
+        ASSERT_FALSE(mysql_encoded.empty());
+        EXPECT_EQ(pg_encoded, mysql_encoded + (length % 57 == 0 ? "\n" : ""));
+    }
 }
