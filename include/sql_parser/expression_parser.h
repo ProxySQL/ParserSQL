@@ -1091,7 +1091,9 @@ private:
     }
 
     StringRef canonical_function_name(StringRef source, bool qualified) {
-        if constexpr (D == Dialect::MySQL) return arena_.allocate_upper(source);
+        if constexpr (D == Dialect::MySQL) {
+            if (!qualified) return arena_.allocate_upper(source);
+        }
         if (!qualified) {
             // Quoted and U&"..." names keep their spelling.
             if (source.len && (source.ptr[0] == '"' ||
@@ -1102,16 +1104,20 @@ private:
         // Qualified function names may mix quoted and unquoted components.
         // Tokenize the name alone to remove whitespace/comments around dots.
         Tokenizer<D> names;
+        if constexpr (D == Dialect::MySQL) names.set_mysql_ansi_quotes(tok_.mysql_ansi_quotes());
         names.reset(source.ptr, source.len);
         char* buffer = static_cast<char*>(arena_.allocate(source.len));
         if (!buffer) return {};
         uint32_t length = 0;
         for (Token part = names.next_token(); part.type != TokenType::TK_EOF; part = names.next_token()) {
             StringRef spelling = part.source;
-            const bool quoted = spelling.len && spelling.ptr[0] == '"';
+            const bool quoted = spelling.len && (spelling.ptr[0] == '"' || spelling.ptr[0] == '`');
             for (uint32_t i = 0; i < spelling.len; ++i) {
                 char c = spelling.ptr[i];
-                buffer[length++] = !quoted && c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+                if constexpr (D == Dialect::PostgreSQL) {
+                    if (!quoted && c >= 'A' && c <= 'Z') c += 'a' - 'A';
+                }
+                buffer[length++] = c;
             }
         }
         return StringRef{buffer, length};
@@ -1228,6 +1234,20 @@ private:
                 mysql_space = true;
         }
         bool qualified_function = false;
+        if constexpr (D == Dialect::MySQL) {
+            if (tok_.peek().type == TokenType::TK_DOT) {
+                auto lookahead = tok_;
+                lookahead.skip();
+                const Token field = lookahead.next_token();
+                if ((field.type == TokenType::TK_IDENTIFIER ||
+                     (field.type >= TokenType::TK_SELECT && field.type <= TokenType::TK_RECURSIVE)) &&
+                    lookahead.peek().type == TokenType::TK_LPAREN) {
+                    function_name.len = static_cast<uint32_t>(field.source.ptr + field.source.len - function_name.ptr);
+                    tok_ = lookahead;
+                    qualified_function = true;
+                }
+            }
+        }
         if constexpr (D == Dialect::PostgreSQL) {
             // Probe dotted names without consuming a column reference. Keep the
             // source spelling so quoted components and intervening comments survive.

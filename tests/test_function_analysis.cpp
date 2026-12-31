@@ -1,0 +1,51 @@
+#include "sql_parser/function_analysis.h"
+#include "sql_parser/parser.h"
+#include <gtest/gtest.h>
+#include <string_view>
+
+using namespace sql_parser;
+
+namespace {
+template <Dialect D>
+FunctionAnalysis analyze(std::string_view query, AstWalkLimits limits = {}) {
+    ParserConfig config;
+    config.allow_mysql_expanded_distinct = true;
+    Parser<D> parser(config);
+    return analyze_functions(D, parser.parse_all(query.data(), query.size()), limits);
+}
+}
+
+TEST(FunctionAnalysis, MySQLNestedAndQualifiedCalls) {
+    const auto result = analyze<Dialect::MySQL>(
+        "SELECT outer_fn(ABS(1), db.custom_fn(2)), abs(3), COUNT(*) FROM t");
+    EXPECT_TRUE(result.complete);
+    EXPECT_EQ(result.names, (std::vector<std::string>{"OUTER_FN", "ABS", "db.custom_fn", "COUNT"}));
+}
+
+TEST(FunctionAnalysis, PostgreSQLQualifiedAndTableCalls) {
+    const auto result = analyze<Dialect::PostgreSQL>(
+        "SELECT custom(ABS(i)), pg_catalog.lower('x'), public.\"Mixed\"(1) FROM generate_series(1, 3) AS s(i)");
+    EXPECT_TRUE(result.complete);
+    EXPECT_EQ(result.names, (std::vector<std::string>{"custom", "abs", "pg_catalog.lower", "public.\"Mixed\"", "generate_series"}));
+}
+
+TEST(FunctionAnalysis, MultipleStatementsAndSpecialForms) {
+    const auto mysql = analyze<Dialect::MySQL>("SELECT GROUP_CONCAT(f(x)), EXTRACT(YEAR FROM ts) FROM t; SELECT f(1)");
+    EXPECT_TRUE(mysql.complete);
+    EXPECT_EQ(mysql.names, (std::vector<std::string>{"GROUP_CONCAT", "F", "EXTRACT"}));
+    const auto pg = analyze<Dialect::PostgreSQL>("SELECT EXTRACT(YEAR FROM f()), TRIM(g()); SELECT f()");
+    EXPECT_TRUE(pg.complete);
+    EXPECT_EQ(pg.names, (std::vector<std::string>{"extract", "f", "trim", "g"}));
+}
+
+TEST(FunctionAnalysis, NoCallsAndIncompleteInput) {
+    const auto mysql = analyze<Dialect::MySQL>("SELECT 'f(1)', x FROM t WHERE x IN (1, 2)");
+    EXPECT_TRUE(mysql.complete);
+    EXPECT_TRUE(mysql.names.empty());
+    const auto pg = analyze<Dialect::PostgreSQL>("SELECT 1 /* ignored(x) */");
+    EXPECT_TRUE(pg.complete);
+    EXPECT_TRUE(pg.names.empty());
+    EXPECT_FALSE(analyze<Dialect::PostgreSQL>("SELECT f(").complete);
+    EXPECT_FALSE(analyze<Dialect::PostgreSQL>("DO $$ BEGIN PERFORM f(); END $$").complete);
+    EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT f(1)", {1, 1}).complete);
+}
