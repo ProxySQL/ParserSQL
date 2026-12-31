@@ -4,7 +4,6 @@
 #include "sql_parser/ast_walk.h"
 #include "sql_parser/parse_result.h"
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace sql_parser {
@@ -22,13 +21,6 @@ FunctionAnalysis analyze_functions(Dialect dialect, const ParseResult& parsed,
                                    AstWalkLimits limits = {});
 FunctionAnalysis analyze_functions(Dialect dialect, const BatchParseResult& parsed,
                                    AstWalkLimits limits = {});
-
-// Curated, sorted catalog of common built-in function names, including SQL
-// value functions and aliases. MySQL names are uppercase and PostgreSQL names
-// lowercase, matching the ordinary unqualified names in FunctionAnalysis.
-// This catalog is intentionally incomplete and does not resolve SQL names,
-// overloads, search paths or server-version differences.
-const std::vector<std::string_view>& common_builtin_function_names(Dialect dialect);
 
 } // namespace sql_parser
 #endif // SQL_PARSER_FUNCTION_ANALYSIS_H

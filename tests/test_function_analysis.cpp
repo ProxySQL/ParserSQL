@@ -1,7 +1,6 @@
 #include "sql_parser/function_analysis.h"
 #include "sql_parser/parser.h"
 #include <gtest/gtest.h>
-#include <algorithm>
 #include <string_view>
 
 using namespace sql_parser;
@@ -66,23 +65,4 @@ TEST(FunctionAnalysis, ExplainExecuteIsIncomplete) {
     const auto args = analyze<Dialect::PostgreSQL>("EXPLAIN ANALYZE EXECUTE p(f(1))");
     EXPECT_FALSE(args.complete);
     EXPECT_EQ(args.names, (std::vector<std::string>{"f"}));
-}
-
-TEST(FunctionAnalysis, CommonBuiltinCatalogs) {
-    const auto& mysql = common_builtin_function_names(Dialect::MySQL);
-    const auto& pgsql = common_builtin_function_names(Dialect::PostgreSQL);
-    for (const auto* names : {&mysql, &pgsql}) {
-        EXPECT_GE(names->size(), 100u);
-        EXPECT_TRUE(std::is_sorted(names->begin(), names->end()));
-        EXPECT_EQ(std::adjacent_find(names->begin(), names->end()), names->end());
-    }
-    for (std::string_view name : {"ABS", "COUNT", "GET_LOCK", "JSON_EXTRACT", "ROW_NUMBER"}) {
-        EXPECT_TRUE(std::binary_search(mysql.begin(), mysql.end(), name)) << name;
-    }
-    for (std::string_view name : {"abs", "count", "generate_series", "jsonb_agg", "set_config", "unnest"}) {
-        EXPECT_TRUE(std::binary_search(pgsql.begin(), pgsql.end(), name)) << name;
-    }
-    EXPECT_FALSE(std::binary_search(mysql.begin(), mysql.end(), "GENERATE_SERIES"));
-    EXPECT_FALSE(std::binary_search(pgsql.begin(), pgsql.end(), "get_lock"));
-    EXPECT_FALSE(std::binary_search(pgsql.begin(), pgsql.end(), "ifnull"));
 }
