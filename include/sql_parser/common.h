@@ -451,6 +451,8 @@ enum class NodeType : uint16_t {
     NODE_MYSQL_TRIM, // direction and FROM flags as in NODE_PG_TRIM
     NODE_MYSQL_POSITION, // needle, haystack
     NODE_MYSQL_CHAR_USING, // charset metadata, argument children
+    NODE_MYSQL_JSON_VALUE, // document, literal path, optional type and responses
+    NODE_PG_COLLATION_FOR, // expression child
 
 };
 

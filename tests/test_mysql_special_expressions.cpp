@@ -295,3 +295,15 @@ TEST(MySQLSpecialExpressions, FunctionArgumentFormsAndIntervalsRoundTrip) {
          "SELECT CHAR(65 USING)", "SELECT DATE_ADD(d, INTERVAL 1 invalid_unit)"})
         reject_special(sql);
 }
+
+TEST(MySQLSpecialExpressions, JsonValueAndReservedFunctionNames) {
+    for (const char* sql : {"SELECT JSON_VALUE(F(), '$.x')",
+         "SELECT JSON_VALUE(F(), '$.x' RETURNING DECIMAL(8,2) DEFAULT -1 ON EMPTY ERROR ON ERROR)",
+         "SELECT JSON_VALUE(d, '$.x' RETURNING CHAR(10) NULL ON ERROR)"}) check_special(sql);
+    check_special("SELECT INSERT('abc', 2, 1, 'x'), LEFT('abc', 2), RIGHT('abc', 2)", nullptr, false);
+    for (const char* sql : {"SELECT JSON_VALUE(d, p)", "SELECT JSON_VALUE(d, '$.x' RETURNING GEOMETRY)",
+         "SELECT JSON_VALUE(d, '$.x' ERROR ON ERROR NULL ON EMPTY)",
+         "SELECT JSON_VALUE(d, '$.x' DEFAULT F() ON EMPTY)",
+         "SELECT JSON_VALUE(d, '$.x' NULL ON EMPTY ERROR ON EMPTY)", "SELECT JSON_VALUE(d, '$.x' RETURNING)"})
+        reject_special(sql);
+}

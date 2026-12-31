@@ -258,3 +258,10 @@ TEST(PgExpressionContinuation, ExhaustedArenasNeverDropCompletedExpressionSyntax
         std::exit(0);
     }()), ::testing::ExitedWithCode(0), "");
 }
+
+TEST(PgExpressionContinuation, CollationForRetainsItsOperand) {
+    accepts_continuation("SELECT COLLATION FOR (f(x))");
+    accepts_continuation("SELECT COLLATION FOR (x || y) FROM t");
+    rejects_continuation("SELECT COLLATION FOR (*)");
+    rejects_continuation("SELECT COLLATION FOR ()");
+}

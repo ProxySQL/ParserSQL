@@ -267,6 +267,20 @@ private:
             case NodeType::NODE_MYSQL_PARTITION_NAMES:
             case NodeType::NODE_MYSQL_ALTER_ACTIONS:
                 emit_list(node, ", "); break;
+            case NodeType::NODE_MYSQL_JSON_VALUE: {
+                sb_.append("JSON_VALUE(");
+                const auto* child = node->first_child;
+                emit_node(child); sb_.append(", ");
+                child = child ? child->next_sibling : nullptr;
+                emit_node(child);
+                for (child = child ? child->next_sibling : nullptr; child; child = child->next_sibling) {
+                    sb_.append(child->type == NodeType::NODE_TYPE_NAME ? " RETURNING " : " ");
+                    emit_node(child);
+                }
+                sb_.append_char(')'); break;
+            }
+            case NodeType::NODE_PG_COLLATION_FOR:
+                sb_.append("COLLATION FOR ("); emit_node(node->first_child); sb_.append_char(')'); break;
             case NodeType::NODE_MYSQL_JSON_TABLE: {
                 sb_.append("JSON_TABLE(");
                 const auto* c = node->first_child;

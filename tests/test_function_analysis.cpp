@@ -84,3 +84,13 @@ TEST(FunctionAnalysis, OrdinaryFunctionNamesAreUnrestricted) {
     EXPECT_TRUE(pg.complete);
     EXPECT_EQ(pg.names, (std::vector<std::string>{"array_length", "jsonb_build_object", "my_custom_fn"}));
 }
+
+TEST(FunctionAnalysis, ReservedNamesAndJsonValueSyntax) {
+    auto mysql = analyze<Dialect::MySQL>("SELECT INSERT(F(), 2, 1, G()), LEFT(H(), 1), RIGHT(I(), 2), "
+        "JSON_VALUE(J(), '$.x' RETURNING DECIMAL(8,2) DEFAULT 0 ON EMPTY ERROR ON ERROR)");
+    EXPECT_TRUE(mysql.complete);
+    EXPECT_EQ(mysql.names, (std::vector<std::string>{"INSERT", "F", "G", "LEFT", "H", "RIGHT", "I", "JSON_VALUE", "J"}));
+    auto pg = analyze<Dialect::PostgreSQL>("SELECT COLLATION FOR (f())");
+    EXPECT_TRUE(pg.complete);
+    EXPECT_EQ(pg.names, (std::vector<std::string>{"pg_collation_for", "f"}));
+}

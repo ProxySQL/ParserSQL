@@ -260,6 +260,8 @@ private:
             case NodeType::NODE_MYSQL_TABLE_GROUP:
             case NodeType::NODE_MYSQL_TEMPORAL_LITERAL:
             case NodeType::NODE_MYSQL_BINARY_CAST:
+            case NodeType::NODE_MYSQL_JSON_VALUE:
+            case NodeType::NODE_PG_COLLATION_FOR:
             case NodeType::NODE_MYSQL_INTERVAL:
             case NodeType::NODE_MYSQL_TRIM:
             case NodeType::NODE_MYSQL_POSITION:

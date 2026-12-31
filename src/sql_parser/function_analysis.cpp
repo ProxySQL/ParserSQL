@@ -70,6 +70,8 @@ std::string function_name(const AstNode& node, Dialect dialect) {
         case NodeType::NODE_MYSQL_TRIM: return "TRIM";
         case NodeType::NODE_MYSQL_POSITION: return "POSITION";
         case NodeType::NODE_MYSQL_CHAR_USING: return "CHAR";
+        case NodeType::NODE_MYSQL_JSON_VALUE: return "JSON_VALUE";
+        case NodeType::NODE_PG_COLLATION_FOR: return "pg_collation_for";
         case NodeType::NODE_MYSQL_EXTRACT: return "EXTRACT";
         case NodeType::NODE_MYSQL_MATCH: return "MATCH";
         case NodeType::NODE_MYSQL_JSON_TABLE: return "JSON_TABLE";

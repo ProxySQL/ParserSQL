@@ -48,53 +48,8 @@ private:
     }
 
     AstNode* literal(bool defaults) {
-        const Token start = tok_.peek();
-        Token last = start;
-        auto consume = [&]() { last = tok_.next_token(); };
-        bool text = false;
-        if (start.type == TokenType::TK_STRING) { consume(); text = true; }
-        else if (Expr::keyword(start, "N")) {
-            consume();
-            const Token value = tok_.peek();
-            if (value.type != TokenType::TK_STRING || value.source.ptr[0] != '\'' ||
-                start.source.ptr + start.source.len != value.source.ptr) return fail();
-            consume(); text = true;
-        } else if (mysql_charset_introducer(start)) {
-            consume();
-            const Token value = tok_.peek();
-            text = value.type == TokenType::TK_STRING;
-            if (!text && (!defaults || !base_literal(value))) return fail();
-            consume();
-        } else if (defaults) {
-            if (start.type == TokenType::TK_PLUS || start.type == TokenType::TK_MINUS) {
-                consume();
-                if (tok_.peek().type != TokenType::TK_INTEGER && tok_.peek().type != TokenType::TK_FLOAT)
-                    return fail();
-                consume();
-            } else if (start.type == TokenType::TK_INTEGER || start.type == TokenType::TK_FLOAT ||
-                       Expr::keyword(start, "TRUE") || Expr::keyword(start, "FALSE") || base_literal(start)) {
-                consume();
-            } else if (Expr::keyword(start, "DATE") || Expr::keyword(start, "TIME") ||
-                       Expr::keyword(start, "TIMESTAMP")) {
-                consume();
-                if (tok_.peek().type != TokenType::TK_STRING) return fail();
-                consume();
-            } else return fail();
-        } else return fail();
-        if (text) while (tok_.peek().type == TokenType::TK_STRING) consume();
-        if (tok_.has_error()) return fail();
-        StringRef source{start.source.ptr,
-            static_cast<uint32_t>(last.source.ptr + last.source.len - start.source.ptr)};
-        auto* node = make_node(arena_, NodeType::NODE_MYSQL_JSON_TABLE_LITERAL, source);
-        if (!node) return fail();
-        node->set_source(source);
-        return node;
-    }
-
-    static bool base_literal(const Token& value) {
-        if (value.type != TokenType::TK_HEX_LITERAL && value.type != TokenType::TK_BIT_LITERAL) return false;
-        return !(value.source.len >= 2 && value.source.ptr[0] == '0' &&
-                 (value.source.ptr[1] == 'X' || value.source.ptr[1] == 'B'));
+        auto* node = mysql_json_literal(tok_, arena_, defaults);
+        return node ? node : fail();
     }
 
     AstNode* parse_columns(unsigned depth) {
