@@ -229,9 +229,15 @@ inline Value fn_reverse(const Value* args, uint16_t /*arg_count*/, Arena& arena)
 // LEFT/RIGHT operate on character counts. PostgreSQL also uses negative
 // counts to return all characters except the indicated opposite edge.
 inline Value edge_substring(const Value* args, bool from_right, bool negative_excludes) {
-    if (!args[0].is_string() || args[1].tag != Value::TAG_INT64) return value_null();
+    const bool binary = !negative_excludes && args[0].tag == Value::TAG_BYTES;
+    if ((!args[0].is_string() && !binary) || args[1].tag != Value::TAG_INT64) return value_null();
     const StringRef input = args[0].str_val;
     const int64_t requested = args[1].int_val;
+    if (binary) {
+        const uint32_t count = static_cast<uint32_t>(std::clamp<int64_t>(requested, 0, input.len));
+        if (!count) return value_bytes({nullptr, 0});
+        return value_bytes({from_right ? input.ptr + input.len - count : input.ptr, count});
+    }
     if (!input.len || (!negative_excludes && requested <= 0)) return value_string({nullptr, 0});
     const int64_t length = utf8_codepoint_count(input);
     int64_t count = requested < 0 ? std::max<int64_t>(0, length + requested) : std::min(requested, length);

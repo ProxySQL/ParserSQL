@@ -7,11 +7,12 @@ namespace sql_engine::functions {
 
 inline constexpr char base64_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-// Both servers wrap base64 output at 76 characters, without a trailing newline.
-inline Value encode_base64(std::string_view input, Arena& arena) {
+// PostgreSQL terminates every complete 76-character line, whereas MySQL
+// only inserts separators between lines.
+inline Value encode_base64(std::string_view input, Arena& arena, bool terminate_full_line = false) {
     const uint64_t encoded = (static_cast<uint64_t>(input.size()) + 2) / 3 * 4;
     if (!encoded) return value_string({nullptr, 0});
-    const uint64_t total = encoded + (encoded - 1) / 76;
+    const uint64_t total = encoded + (encoded - (terminate_full_line ? 0 : 1)) / 76;
     if (total > UINT32_MAX) return value_null();
     auto* out = static_cast<char*>(arena.allocate(total));
     if (!out) return value_null();
@@ -27,6 +28,7 @@ inline Value encode_base64(std::string_view input, Arena& arena) {
         out[written++] = i + 1 < input.size() ? base64_alphabet[(bits >> 6) & 63] : '=';
         out[written++] = i + 2 < input.size() ? base64_alphabet[bits & 63] : '=';
     }
+    if (terminate_full_line && encoded % 76 == 0) out[written++] = '\n';
     return value_string({out, static_cast<uint32_t>(written)});
 }
 
@@ -82,7 +84,7 @@ inline Value fn_from_base64(const Value* args, uint16_t, Arena& arena) {
 inline Value fn_pg_encode(const Value* args, uint16_t, Arena& arena) {
     if (args[0].tag != Value::TAG_BYTES || !args[1].is_string()) return value_null();
     const auto format = args[1].str_val;
-    if (format.equals_ci("base64", 6)) return fn_to_base64(args, 1, arena);
+    if (format.equals_ci("base64", 6)) return encode_base64(text_view(args[0]), arena, true);
     const auto input = text_view(args[0]);
     if (format.equals_ci("hex", 3)) {
         Value hex = fn_hex(args, 1, arena);

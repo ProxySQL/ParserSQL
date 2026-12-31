@@ -7,6 +7,7 @@
 #include "sql_engine/functions/datetime.h"
 #include "sql_engine/coercion.h"
 #include <cmath>
+#include <charconv>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -69,16 +70,71 @@ inline Value fn_log(const Value* args, uint16_t count, Arena& arena) {
     return std::isfinite(result) ? value_double(result) : value_null();
 }
 
+// Truncate decimal digits before converting back to the engine's floating
+// representation. Decimal values from remote columns retain their exact text.
 inline Value fn_pg_trunc(const Value* args, uint16_t count, Arena& arena) {
-    if (count == 2) {
-        if (args[1].tag != Value::TAG_INT64 || args[1].int_val < -308 || args[1].int_val > 308) return value_null();
-        Value number = numeric_argument<Dialect::PostgreSQL>(args[0], arena);
-        if (number.is_null()) return value_null();
-        double factor = std::pow(10.0, args[1].int_val);
-        double result = std::trunc(number.double_val * factor) / factor;
-        return std::isfinite(result) ? value_double(result) : value_null();
+    if (count != 2) return fn_math<Dialect::PostgreSQL, std::trunc>(args, count, arena);
+    if (args[1].tag != Value::TAG_INT64 || args[1].int_val < -308 || args[1].int_val > 308) return value_null();
+    const Value& number = args[0];
+    char buffer[64];
+    std::string_view text;
+    if (number.tag == Value::TAG_DECIMAL) {
+        text = {number.str_val.ptr, number.str_val.len};
+    } else {
+        std::to_chars_result converted;
+        if (number.tag == Value::TAG_INT64) converted = std::to_chars(buffer, buffer + sizeof(buffer), number.int_val);
+        else if (number.tag == Value::TAG_UINT64) converted = std::to_chars(buffer, buffer + sizeof(buffer), number.uint_val);
+        else if (number.tag == Value::TAG_DOUBLE && std::isfinite(number.double_val))
+            converted = std::to_chars(buffer, buffer + sizeof(buffer), number.double_val);
+        else return value_null();
+        if (converted.ec != std::errc{}) return value_null();
+        text = {buffer, static_cast<size_t>(converted.ptr - buffer)};
     }
-    return fn_math<Dialect::PostgreSQL, std::trunc>(args, count, arena);
+    bool negative = !text.empty() && text.front() == '-';
+    if (negative || (!text.empty() && text.front() == '+')) text.remove_prefix(1);
+    const size_t exponent_pos = text.find_first_of("eE");
+    int exponent = 0;
+    if (exponent_pos != std::string_view::npos) {
+        auto suffix = text.substr(exponent_pos + 1);
+        if (!suffix.empty() && suffix.front() == '+') suffix.remove_prefix(1);
+        auto parsed = std::from_chars(suffix.data(), suffix.data() + suffix.size(), exponent);
+        if (parsed.ec != std::errc{} || parsed.ptr != suffix.data() + suffix.size() || exponent < -10000 || exponent > 10000)
+            return value_null();
+        text = text.substr(0, exponent_pos);
+    }
+    std::string digits;
+    int64_t decimal_point = -1;
+    for (char ch : text) {
+        if (ch == '.' && decimal_point < 0) decimal_point = digits.size();
+        else if (ch >= '0' && ch <= '9') digits += ch;
+        else return value_null();
+    }
+    if (digits.empty()) return value_null();
+    if (decimal_point < 0) decimal_point = digits.size();
+    decimal_point += exponent;
+    const int64_t keep = decimal_point + args[1].int_val;
+    if (keep <= 0) { digits = "0"; decimal_point = 1; }
+    else if (keep < static_cast<int64_t>(digits.size())) digits.resize(static_cast<size_t>(keep));
+    std::string result = negative ? "-" : "";
+    if (decimal_point <= 0) {
+        result += "0.";
+        result.append(static_cast<size_t>(-decimal_point), '0');
+        result += digits;
+    } else if (decimal_point >= static_cast<int64_t>(digits.size())) {
+        result += digits;
+        result.append(static_cast<size_t>(decimal_point - digits.size()), '0');
+    } else {
+        result.append(digits, 0, static_cast<size_t>(decimal_point));
+        result += '.';
+        result.append(digits, static_cast<size_t>(decimal_point), std::string::npos);
+    }
+    if (number.tag == Value::TAG_DECIMAL) {
+        if (result.size() > UINT32_MAX) return value_null();
+        const auto copy = arena.allocate_string(result.data(), static_cast<uint32_t>(result.size()));
+        return copy.ptr ? value_decimal(copy) : value_null();
+    }
+    const double truncated = std::strtod(result.c_str(), nullptr);
+    return std::isfinite(truncated) ? value_double(truncated) : value_null();
 }
 
 inline std::string_view text_view(const Value& value) {
@@ -255,28 +311,58 @@ inline Value fn_split_part(const Value* args, uint16_t, Arena&) {
     auto part = parts[parts.size() - offset];
     return value_string({part.data(), static_cast<uint32_t>(part.size())});
 }
+// The local engine represents multidimensional arrays as nested arrays.
+// Derive a rectangular shape and reject mixed or ragged dimensions.
+inline bool array_shape(const Value& value, std::vector<uint32_t>& shape, size_t depth = 0) {
+    if (value.tag != Value::TAG_ARRAY || !value.compound_val || depth >= 6) return false;
+    const auto& array = *value.compound_val;
+    if (shape.size() == depth) shape.push_back(array.count);
+    else if (shape[depth] != array.count) return false;
+    bool nested = array.count && array.elements[0].tag == Value::TAG_ARRAY;
+    for (uint32_t i = 0; i < array.count; ++i) {
+        const auto& element = array.elements[i];
+        if (nested) {
+            if (!array_shape(element, shape, depth + 1)) return false;
+        } else if (element.is_compound() || shape.size() != depth + 1) return false;
+    }
+    return true;
+}
 inline Value fn_cardinality(const Value* args, uint16_t, Arena&) {
-    if (args[0].tag != Value::TAG_ARRAY || !args[0].compound_val) return value_null();
-    return value_int(args[0].compound_val->count);
+    std::vector<uint32_t> shape;
+    if (!array_shape(args[0], shape)) return value_null();
+    int64_t count = 1;
+    for (auto size : shape) {
+        if (size && count > INT64_MAX / size) return value_null();
+        count *= size;
+    }
+    return value_int(count);
 }
 inline Value fn_array_length(const Value* args, uint16_t, Arena&) {
-    if (args[0].tag != Value::TAG_ARRAY || !args[0].compound_val || args[1].tag != Value::TAG_INT64 ||
-        args[1].int_val != 1 || !args[0].compound_val->count) return value_null();
-    return value_int(args[0].compound_val->count);
+    if (args[1].tag != Value::TAG_INT64 || args[1].int_val < 1) return value_null();
+    std::vector<uint32_t> shape;
+    if (!array_shape(args[0], shape) || static_cast<uint64_t>(args[1].int_val) > shape.size() ||
+        std::find(shape.begin(), shape.end(), 0) != shape.end()) return value_null();
+    return value_int(shape[args[1].int_val - 1]);
 }
 inline Value fn_array_lower(const Value* args, uint16_t count, Arena& arena) {
     return fn_array_length(args, count, arena).is_null() ? value_null() : value_int(1);
 }
-
 inline Value fn_array_upper(const Value* args, uint16_t count, Arena& arena) {
     return fn_array_length(args, count, arena);
 }
 inline Value fn_array_ndims(const Value* args, uint16_t, Arena&) {
-    if (args[0].tag != Value::TAG_ARRAY || !args[0].compound_val || !args[0].compound_val->count) return value_null();
-    return value_int(1);
+    std::vector<uint32_t> shape;
+    if (!array_shape(args[0], shape) || std::find(shape.begin(), shape.end(), 0) != shape.end()) return value_null();
+    return value_int(shape.size());
 }
 inline bool same_array_element(const Value& a, const Value& b) {
-    if (a.tag != b.tag) return false;
+    if (a.tag != b.tag) {
+        if (!a.is_numeric() || !b.is_numeric() || a.tag == Value::TAG_BOOL || b.tag == Value::TAG_BOOL) return false;
+        if (a.tag == Value::TAG_INT64 && b.tag == Value::TAG_UINT64) return a.int_val >= 0 && static_cast<uint64_t>(a.int_val) == b.uint_val;
+        if (b.tag == Value::TAG_INT64 && a.tag == Value::TAG_UINT64) return b.int_val >= 0 && static_cast<uint64_t>(b.int_val) == a.uint_val;
+        const double lhs = a.to_double(), rhs = b.to_double();
+        return lhs == rhs || (std::isnan(lhs) && std::isnan(rhs));
+    }
     switch (a.tag) {
         case Value::TAG_NULL: return true;
         case Value::TAG_INT64: return a.int_val == b.int_val;
@@ -300,6 +386,7 @@ inline Value fn_array_position(const Value* args, uint16_t count, Arena&) {
         start = std::max<int64_t>(1, args[2].int_val);
     }
     const auto& array = *args[0].compound_val;
+    for (uint32_t i = 0; i < array.count; ++i) if (array.elements[i].is_compound()) return value_null();
     for (uint64_t i = static_cast<uint64_t>(start - 1); i < array.count; ++i) {
         if (same_array_element(array.elements[i], args[1])) return value_int(i + 1);
     }
@@ -321,15 +408,57 @@ inline Value fn_quote_literal(const Value* args, uint16_t, Arena& arena) {
 inline Value fn_quote_nullable(const Value* args, uint16_t n, Arena& arena) {
     return args[0].is_null() ? value_string({"NULL", 4}) : fn_quote_literal(args, n, arena);
 }
+// Calendar functions must distinguish invalid text from the permissive
+// legacy date parser's normalized result. Accept canonical dates and
+// datetimes, including fractional seconds, plus compact YYYYMMDD dates.
+inline bool checked_calendar_value(const Value& value, int64_t& us) {
+    if (value.tag == Value::TAG_DATE) {
+        constexpr int64_t days_limit = INT64_MAX / 86400000000LL;
+        if (value.date_val < -days_limit || value.date_val > days_limit) return false;
+    }
+    if (!value.is_string() && value.tag != Value::TAG_DECIMAL) return value_to_us_since_epoch(value, us);
+    const auto text = text_view(value);
+    auto digits = [&](size_t offset, size_t count) {
+        if (offset > text.size() || count > text.size() - offset) return -1;
+        int result = 0;
+        for (char ch : text.substr(offset, count)) {
+            if (ch < '0' || ch > '9') return -1;
+            result = result * 10 + ch - '0';
+        }
+        return result;
+    };
+    const bool separated = text.size() >= 10 && text[4] == '-' && text[7] == '-';
+    const size_t date_len = separated ? 10 : 8;
+    const int year = digits(0, 4), month = digits(separated ? 5 : 4, 2), day = digits(separated ? 8 : 6, 2);
+    if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+    const int32_t days = datetime_parse::days_since_epoch(year, month, day);
+    int y, m, d;
+    datetime_parse::days_to_ymd(days, y, m, d);
+    if (y != year || m != month || d != day) return false;
+    us = static_cast<int64_t>(days) * 86400000000LL;
+    if (text.size() == date_len) return true;
+    if (!separated || text.size() < 19 || (text[10] != ' ' && text[10] != 'T') || text[13] != ':' || text[16] != ':') return false;
+    const int hour = digits(11, 2), minute = digits(14, 2), second = digits(17, 2);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return false;
+    us += (hour * 3600LL + minute * 60LL + second) * 1000000LL;
+    if (text.size() == 19) return true;
+    if (text[19] != '.' || text.size() < 21 || text.size() > 26) return false;
+    const int frac = digits(20, text.size() - 20);
+    if (frac < 0) return false;
+    int64_t micros = frac;
+    for (size_t n = text.size() - 20; n < 6; ++n) micros *= 10;
+    us += micros;
+    return true;
+}
 inline Value fn_mysql_dayofyear(const Value* args, uint16_t, Arena&) {
     int64_t us;
-    if (!value_to_us_since_epoch(args[0], us)) return value_null();
+    if (!checked_calendar_value(args[0], us)) return value_null();
     CalendarParts p; extract_calendar(us, p);
     return value_int(datetime_parse::days_since_epoch(p.year, p.month, p.day) - datetime_parse::days_since_epoch(p.year, 1, 1) + 1);
 }
 inline Value fn_mysql_dayofweek(const Value* args, uint16_t, Arena&) {
     int64_t us;
-    if (!value_to_us_since_epoch(args[0], us)) return value_null();
+    if (!checked_calendar_value(args[0], us)) return value_null();
     CalendarParts p; extract_calendar(us, p);
     int64_t days = datetime_parse::days_since_epoch(p.year, p.month, p.day);
     return value_int(((days + 4) % 7 + 7) % 7 + 1);
@@ -340,20 +469,20 @@ inline Value fn_mysql_weekday(const Value* args, uint16_t count, Arena& arena) {
 }
 inline Value fn_mysql_quarter(const Value* args, uint16_t, Arena&) {
     int64_t us;
-    if (!value_to_us_since_epoch(args[0], us)) return value_null();
+    if (!checked_calendar_value(args[0], us)) return value_null();
     CalendarParts p; extract_calendar(us, p);
     return value_int((p.month - 1) / 3 + 1);
 }
 inline Value fn_mysql_microsecond(const Value* args, uint16_t, Arena&) {
     if (args[0].tag == Value::TAG_TIME) return value_int(std::abs(args[0].time_val % 1000000));
     int64_t us;
-    if (!value_to_us_since_epoch(args[0], us)) return value_null();
+    if (!checked_calendar_value(args[0], us)) return value_null();
     CalendarParts p; extract_calendar(us, p);
     return value_int(p.micros);
 }
 inline Value fn_mysql_date(const Value* args, uint16_t, Arena&) {
     int64_t us;
-    if (!value_to_us_since_epoch(args[0], us)) return value_null();
+    if (!checked_calendar_value(args[0], us)) return value_null();
     CalendarParts p; extract_calendar(us, p);
     return value_date(datetime_parse::days_since_epoch(p.year, p.month, p.day));
 }

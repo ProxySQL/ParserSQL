@@ -47,12 +47,12 @@ template <Dialect D>
 void register_datetime(FunctionRegistry<D>& reg) {
     // Current time. All of these are non-deterministic (return different
     // values on repeated calls) and return temporal Value tags.
-    reg.register_function(entry("NOW",               functions::fn_now,            0, 0));
-    reg.register_function(entry("CURRENT_TIMESTAMP", functions::fn_now,            0, 0));
+    reg.register_function(entry("NOW",               functions::fn_now<D>,         0, D == Dialect::MySQL ? 1 : 0));
+    reg.register_function(entry("CURRENT_TIMESTAMP", functions::fn_now<D>,         0, 1));
     reg.register_function(entry("CURRENT_DATE",      functions::fn_current_date,   0, 0));
     reg.register_function(entry("CURDATE",           functions::fn_current_date,   0, 0));
-    reg.register_function(entry("CURRENT_TIME",      functions::fn_current_time,   0, 0));
-    reg.register_function(entry("CURTIME",           functions::fn_current_time,   0, 0));
+    reg.register_function(entry("CURRENT_TIME",      functions::fn_current_time<D>, 0, 1));
+    reg.register_function(entry("CURTIME",           functions::fn_current_time<D>, 0, D == Dialect::MySQL ? 1 : 0));
 
     // Component extractors. Accept DATE, DATETIME, TIMESTAMP, or a parseable
     // string; return INT64. Returns NULL for NULL or unparseable inputs.

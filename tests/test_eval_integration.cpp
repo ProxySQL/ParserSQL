@@ -414,7 +414,9 @@ TEST_F(EvalIntegrationTest, ExpandedBuiltinCallsThroughParser) {
     EXPECT_EQ(str(eval_select_pg("SELECT CHR(65)")), "A");
     EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY[1,2,3])").int_val, 3);
     EXPECT_EQ(eval_select_pg("SELECT ARRAY_POSITION(ARRAY[1,NULL,3], NULL)").int_val, 2);
-    EXPECT_EQ(eval_select_mysql("SELECT WEEKDAY('2026-12-28')").int_val, 0);
+    const auto weekday = eval_select_mysql("SELECT WEEKDAY('2026-12-28')");
+    ASSERT_EQ(weekday.tag, Value::TAG_INT64);
+    EXPECT_EQ(weekday.int_val, 0);
     EXPECT_EQ(eval_select_mysql("SELECT DAYOFYEAR('2024-12-31')").int_val, 366);
     EXPECT_EQ(eval_select_mysql("SELECT CRC32('123456789')").uint_val, 0xcbf43926u);
     EXPECT_EQ(str(eval_select_mysql("SELECT SUBSTRING_INDEX('a:b:c', ':', -2)")), "b:c");
@@ -455,7 +457,9 @@ TEST_F(EvalIntegrationTest, MorePostgreSQLBuiltins) {
     EXPECT_EQ(eval_select_pg("SELECT LCM(1071,462)").int_val, 23562);
     EXPECT_EQ(eval_select_pg("SELECT DIV(-9,4)").int_val, -2);
     EXPECT_DOUBLE_EQ(eval_select_pg("SELECT SIND(30)").double_val, 0.5);
-    EXPECT_DOUBLE_EQ(eval_select_pg("SELECT COSD(90)").double_val, 0.0);
+    const auto cosd = eval_select_pg("SELECT COSD(90)");
+    ASSERT_EQ(cosd.tag, Value::TAG_DOUBLE);
+    EXPECT_DOUBLE_EQ(cosd.double_val, 0.0);
     EXPECT_DOUBLE_EQ(eval_select_pg("SELECT TAND(45)").double_val, 1.0);
     EXPECT_DOUBLE_EQ(eval_select_pg("SELECT COTD(45)").double_val, 1.0);
     EXPECT_DOUBLE_EQ(eval_select_pg("SELECT ASIND(0.5)").double_val, 30.0);
@@ -486,4 +490,52 @@ TEST_F(EvalIntegrationTest, MorePostgreSQLBuiltins) {
     EXPECT_EQ(eval_select_pg("SELECT MAKE_DATE(2024,2,29)").date_val, datetime_parse::days_since_epoch(2024,2,29));
     EXPECT_TRUE(eval_select_pg("SELECT MAKE_DATE(2023,2,29)").is_null());
     EXPECT_EQ(eval_select_pg("SELECT MAKE_TIME(1,2,3.5)").time_val, 3723500000LL);
+}
+
+TEST_F(EvalIntegrationTest, ReviewCorrections) {
+    for (const char* q : {"SELECT NOW(3)", "SELECT CURRENT_TIMESTAMP(3)"}) {
+        auto value = eval_select_mysql(q);
+        ASSERT_EQ(value.tag, Value::TAG_DATETIME) << q;
+        EXPECT_EQ(value.datetime_val % 1000, 0);
+    }
+    for (const char* q : {"SELECT CURRENT_TIME(3)", "SELECT CURTIME(3)"}) {
+        auto value = eval_select_mysql(q);
+        ASSERT_EQ(value.tag, Value::TAG_TIME) << q;
+        EXPECT_EQ(value.time_val % 1000, 0);
+    }
+    auto pg_now = eval_select_pg("SELECT CURRENT_TIMESTAMP(3)");
+    ASSERT_EQ(pg_now.tag, Value::TAG_DATETIME);
+    EXPECT_EQ(pg_now.datetime_val % 1000, 0);
+    auto pg_time = eval_select_pg("SELECT CURRENT_TIME(3)");
+    ASSERT_EQ(pg_time.tag, Value::TAG_TIME);
+    EXPECT_EQ(pg_time.time_val % 1000, 0);
+    EXPECT_TRUE(eval_select_mysql("SELECT NOW(7)").is_null());
+    EXPECT_TRUE(eval_select_mysql("SELECT NOW(1,2)").is_null());
+    EXPECT_TRUE(eval_select_mysql("SELECT DATE('2026-02-30')").is_null());
+    EXPECT_TRUE(eval_select_mysql("SELECT WEEKDAY('garbage')").is_null());
+    EXPECT_TRUE(eval_select_mysql("SELECT DAYOFYEAR('2024-02-29x')").is_null());
+    EXPECT_EQ(eval_select_mysql("SELECT DATE('2024-02-29 12:30:45.123456')").date_val,
+              datetime_parse::days_since_epoch(2024,2,29));
+    EXPECT_EQ(str(eval_select_mysql("SELECT HEX(LEFT(UNHEX('ff8041'),2))")), "FF80");
+    EXPECT_EQ(str(eval_select_mysql("SELECT HEX(RIGHT(UNHEX('ff8041'),2))")), "8041");
+    for (const auto& test : std::vector<std::pair<const char*,double>>{
+             {"SELECT TRUNC(1.16,2)",1.16}, {"SELECT TRUNC(0.29,2)",0.29},
+             {"SELECT TRUNC(-1.169,2)",-1.16}, {"SELECT TRUNC(123.4,-1)",120},
+             {"SELECT TRUNC(1.29e-3,4)",0.0012}}) {
+        const auto value = eval_select_pg(test.first);
+        ASSERT_EQ(value.tag, Value::TAG_DOUBLE) << test.first;
+        EXPECT_DOUBLE_EQ(value.double_val, test.second);
+    }
+    EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY[[1,2],[3,4]])").int_val, 4);
+    EXPECT_EQ(eval_select_pg("SELECT ARRAY_NDIMS(ARRAY[[1,2],[3,4]])").int_val, 2);
+    EXPECT_EQ(eval_select_pg("SELECT ARRAY_LENGTH(ARRAY[[1,2],[3,4]],2)").int_val, 2);
+    EXPECT_EQ(eval_select_pg("SELECT ARRAY_POSITION(ARRAY[1,2],1.0)").int_val, 1);
+    EXPECT_EQ(eval_select_pg("SELECT CARDINALITY(ARRAY_REMOVE(ARRAY[1,2],1.0))").int_val, 1);
+    const std::string input(57, 'a');
+    const std::string mysql_query = "SELECT TO_BASE64('" + input + "')";
+    const std::string pg_query = "SELECT ENCODE(DECODE('" + input + "','escape'),'base64')";
+    const auto mysql_encoded = str(eval_select_mysql(mysql_query.c_str()));
+    const auto pg_encoded = str(eval_select_pg(pg_query.c_str()));
+    ASSERT_EQ(mysql_encoded.size(), 76u);
+    EXPECT_EQ(pg_encoded, mysql_encoded + "\n");
 }

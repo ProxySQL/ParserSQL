@@ -160,22 +160,9 @@ inline Value fn_mysql_makedate(const Value* args, uint16_t, Arena&) {
 
 inline Value fn_mysql_last_day(const Value* args, uint16_t, Arena&) {
     int64_t us;
-    if (args[0].tag == Value::TAG_DATE) {
-        constexpr int64_t days_limit = INT64_MAX / 86400000000LL;
-        if (args[0].date_val < -days_limit || args[0].date_val > days_limit) return value_null();
-    }
-    if (!value_to_us_since_epoch(args[0], us)) return value_null();
+    if (!checked_calendar_value(args[0], us)) return value_null();
     CalendarParts p; extract_calendar(us, p);
     if (p.year < 1 || p.year > 9999) return value_null();
-    // The existing temporal coercion normalizes invalid dates. Check the
-    // original day for the canonical date/string format before accepting it.
-    if (args[0].is_string()) {
-        auto text = text_view(args[0]);
-        if (text.size() < 10 || text[4] != '-' || text[7] != '-') return value_null();
-        char canonical[16];
-        datetime_parse::format_date(datetime_parse::days_since_epoch(p.year, p.month, p.day), canonical, sizeof(canonical));
-        if (text.substr(0, 10) != std::string_view(canonical, 10)) return value_null();
-    }
     return value_date(datetime_parse::days_since_epoch(p.year + (p.month == 12), p.month % 12 + 1, 1) - 1);
 }
 
