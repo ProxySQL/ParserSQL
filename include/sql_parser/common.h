@@ -447,6 +447,10 @@ enum class NodeType : uint16_t {
     // them as the plain form.
     NODE_PG_BETWEEN,        // value=SYMMETRIC or ASYMMETRIC; operand, low, high (NOT wraps it)
     NODE_PG_IS_PREDICATE,   // value=IS [NOT] UNKNOWN | DOCUMENT | [NFC|NFD|NFKC|NFKD] NORMALIZED; one operand
+    NODE_MYSQL_INTERVAL, // validated unit, expression child
+    NODE_MYSQL_TRIM, // direction and FROM flags as in NODE_PG_TRIM
+    NODE_MYSQL_POSITION, // needle, haystack
+    NODE_MYSQL_CHAR_USING, // charset metadata, argument children
 
 };
 

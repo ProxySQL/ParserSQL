@@ -67,6 +67,9 @@ std::string function_name(const AstNode& node, Dialect dialect) {
         case NodeType::NODE_MYSQL_JSON_AGGREGATE:
             return fold_name(view(node.value()), dialect);
         case NodeType::NODE_MYSQL_CONVERT: return "CONVERT";
+        case NodeType::NODE_MYSQL_TRIM: return "TRIM";
+        case NodeType::NODE_MYSQL_POSITION: return "POSITION";
+        case NodeType::NODE_MYSQL_CHAR_USING: return "CHAR";
         case NodeType::NODE_MYSQL_EXTRACT: return "EXTRACT";
         case NodeType::NODE_MYSQL_MATCH: return "MATCH";
         case NodeType::NODE_MYSQL_JSON_TABLE: return "JSON_TABLE";

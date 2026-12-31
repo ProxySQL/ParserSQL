@@ -280,3 +280,18 @@ TEST(MySQLSpecialExpressions, BinaryOperatorBindsLikeUnaryMinus) {
     for (const char* sql : {"SELECT BINARY NOT 1", "SELECT BINARY :=1", "SELECT BINARY FROM accounts"})
         reject_special(sql);
 }
+
+TEST(MySQLSpecialExpressions, FunctionArgumentFormsAndIntervalsRoundTrip) {
+    for (const char* sql : {"SELECT TRIM(BOTH F() FROM G())",
+         "SELECT TRIM(LEADING FROM s)", "SELECT TRIM('x' FROM s)",
+         "SELECT POSITION(F() IN G())", "SELECT CHAR(65, F() USING utf8mb4)",
+         "SELECT DATE_ADD(d, INTERVAL (F() + 1) DAY)",
+         "SELECT d + INTERVAL F() DAY - INTERVAL 1 HOUR"}) check_special(sql);
+    check_special("SELECT TRIM(s)", nullptr, false);
+    check_special("SELECT CHAR(65, 66)", nullptr, false);
+    check_special("SELECT INTERVAL(5, 1, 10)", nullptr, false);
+    for (const char* sql : {"SELECT TRIM(s, t)", "SELECT TRIM(BOTH s)",
+         "SELECT TRIM(BOTH FROM s, t)", "SELECT POSITION(s IN)",
+         "SELECT CHAR(65 USING)", "SELECT DATE_ADD(d, INTERVAL 1 invalid_unit)"})
+        reject_special(sql);
+}

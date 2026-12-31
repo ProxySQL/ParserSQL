@@ -260,6 +260,10 @@ private:
             case NodeType::NODE_MYSQL_TABLE_GROUP:
             case NodeType::NODE_MYSQL_TEMPORAL_LITERAL:
             case NodeType::NODE_MYSQL_BINARY_CAST:
+            case NodeType::NODE_MYSQL_INTERVAL:
+            case NodeType::NODE_MYSQL_TRIM:
+            case NodeType::NODE_MYSQL_POSITION:
+            case NodeType::NODE_MYSQL_CHAR_USING:
             case NodeType::NODE_MYSQL_EXTRACT:
             case NodeType::NODE_MYSQL_SUBSTRING:
             case NodeType::NODE_MYSQL_MATCH:

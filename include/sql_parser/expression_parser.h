@@ -1133,6 +1133,14 @@ private:
                 (keyword(name_token, "CAST") || keyword(name_token, "CONVERT")))
                 return parse_mysql_conversion(keyword(name_token, "CONVERT"));
             if (keyword(name_token, "MATCH")) return parse_mysql_match();
+            if (tok_.peek().type == TokenType::TK_LPAREN && keyword(name_token, "TRIM") &&
+                name_token.source.ptr + name_token.source.len == tok_.peek().source.ptr)
+                return parse_trim();
+            if (tok_.peek().type == TokenType::TK_LPAREN && keyword(name_token, "POSITION") &&
+                name_token.source.ptr + name_token.source.len == tok_.peek().source.ptr)
+                return parse_position();
+            if (tok_.peek().type == TokenType::TK_LPAREN && keyword(name_token, "CHAR"))
+                return parse_mysql_char(name_token);
             if (tok_.peek().type == TokenType::TK_LPAREN && keyword(name_token, "EXTRACT") &&
                 name_token.source.ptr + name_token.source.len == tok_.peek().source.ptr)
                 return parse_mysql_extract();
@@ -1230,7 +1238,8 @@ private:
         if constexpr (D == Dialect::MySQL) {
             // Retain the separation that makes these names ordinary UDF calls.
             if (tok_.peek().type == TokenType::TK_LPAREN &&
-                (keyword(name_token, "JSON_ARRAYAGG") || keyword(name_token, "JSON_OBJECTAGG")))
+                (keyword(name_token, "JSON_ARRAYAGG") || keyword(name_token, "JSON_OBJECTAGG") ||
+                 keyword(name_token, "TRIM") || keyword(name_token, "POSITION")))
                 mysql_space = true;
         }
         bool qualified_function = false;
@@ -1596,6 +1605,31 @@ private:
         auto* metadata = make_node(arena_, NodeType::NODE_TYPE_NAME, type);
         if (!node || !metadata) return syntax_error();
         node->add_child(value); node->add_child(metadata);
+        return node;
+    }
+
+    AstNode* parse_mysql_char(const Token& name) {
+        tok_.skip(); // (
+        auto* node = make_node(arena_, NodeType::NODE_FUNCTION_CALL, canonical_function_name(name.source, false));
+        if (!node || node->value().empty()) return syntax_error();
+        ChildList children(node);
+        do {
+            AstNode* arg = parse_complete();
+            if (!arg || !mysql_value_expression(arg)) return syntax_error();
+            children.add(arg);
+            if (tok_.peek().type != TokenType::TK_COMMA) break;
+            tok_.skip();
+        } while (true);
+        if (tok_.peek().type == TokenType::TK_USING) {
+            tok_.skip();
+            Token charset = tok_.next_token();
+            if (!mysql_identifier_token(charset) && !keyword(charset, "BINARY")) return syntax_error();
+            node->type = NodeType::NODE_MYSQL_CHAR_USING;
+            node->set_value(charset.source);
+        }
+        if (tok_.peek().type != TokenType::TK_RPAREN) return syntax_error();
+        const Token close = tok_.next_token();
+        node->set_source({name.source.ptr, static_cast<uint32_t>(close.source.ptr + close.source.len - name.source.ptr)});
         return node;
     }
 
@@ -2440,7 +2474,7 @@ private:
         AstNode* haystack = parse_json_xml_restricted();
         if (!restricted_scalar(haystack) || tok_.peek().type != TokenType::TK_RPAREN) return syntax_error();
         tok_.skip();
-        AstNode* node = make_node(arena_, NodeType::NODE_PG_POSITION);
+        AstNode* node = make_node(arena_, D == Dialect::MySQL ? NodeType::NODE_MYSQL_POSITION : NodeType::NODE_PG_POSITION);
         if (!node) return syntax_error();
         node->add_child(needle); node->add_child(haystack);
         return node;
@@ -2500,7 +2534,7 @@ private:
         StringRef direction;
         if (keyword(tok_.peek(), "BOTH") || keyword(tok_.peek(), "LEADING") || keyword(tok_.peek(), "TRAILING"))
             direction = tok_.next_token().source;
-        AstNode* node = make_node(arena_, NodeType::NODE_PG_TRIM, direction);
+        AstNode* node = make_node(arena_, D == Dialect::MySQL ? NodeType::NODE_MYSQL_TRIM : NodeType::NODE_PG_TRIM, direction);
         if (!node) return syntax_error();
         if (tok_.peek().type != TokenType::TK_FROM) {
             AstNode* first = parse_complete();
@@ -2524,6 +2558,15 @@ private:
         }
         if (tok_.peek().type != TokenType::TK_RPAREN) return syntax_error();
         tok_.skip();
+        if constexpr (D == Dialect::MySQL) {
+            if (!node->first_child || (node->first_child->next_sibling && !(node->flags & 2)) ||
+                (node->first_child->next_sibling && node->first_child->next_sibling->next_sibling)) return syntax_error();
+            if (!(node->flags & 1)) {
+                if (!direction.empty() || node->first_child->next_sibling) return syntax_error();
+                node->type = NodeType::NODE_FUNCTION_CALL;
+                node->set_value({"TRIM", 4});
+            }
+        }
         return node;
     }
 
@@ -2635,19 +2678,36 @@ private:
             return node;
         }
         tok_.skip();
-        Token amount = tok_.next_token();
-        if (amount.type == TokenType::TK_EOF || amount.type == TokenType::TK_ERROR) {
-            return make_node(arena_, NodeType::NODE_IDENTIFIER, interval.text);
+        // INTERVAL(expr, ...) is a regular function. INTERVAL expr unit is
+        // an interval operand with a data-bearing expression child.
+        if (tok_.peek().type == TokenType::TK_LPAREN) {
+            auto probe = tok_;
+            probe.skip();
+            unsigned depth = 1;
+            bool top_level_comma = false;
+            while (depth && probe.peek().type != TokenType::TK_EOF && probe.peek().type != TokenType::TK_ERROR) {
+                Token t = probe.next_token();
+                if (t.type == TokenType::TK_LPAREN) ++depth;
+                if (t.type == TokenType::TK_RPAREN) --depth;
+                if (depth == 1 && t.type == TokenType::TK_COMMA) { top_level_comma = true; break; }
+            }
+            if (top_level_comma) return parse_identifier_or_function(interval);
         }
-        Token unit = tok_.next_token();
-        if (unit.type == TokenType::TK_EOF || unit.type == TokenType::TK_ERROR) {
-            StringRef span{interval.text.ptr,
-                static_cast<uint32_t>((amount.text.ptr + amount.text.len) - interval.text.ptr)};
-            return make_node(arena_, NodeType::NODE_IDENTIFIER, span);
-        }
-        StringRef span{interval.text.ptr,
-            static_cast<uint32_t>((unit.text.ptr + unit.text.len) - interval.text.ptr)};
-        return make_node(arena_, NodeType::NODE_IDENTIFIER, span);
+        AstNode* amount = parse_complete();
+        if (!amount || !mysql_value_expression(amount)) return syntax_error();
+        const Token unit = tok_.next_token();
+        static constexpr std::string_view units[] = {
+            "YEAR", "QUARTER", "MONTH", "WEEK", "DAY", "HOUR", "MINUTE", "SECOND", "MICROSECOND",
+            "YEAR_MONTH", "DAY_HOUR", "DAY_MINUTE", "DAY_SECOND", "DAY_MICROSECOND",
+            "HOUR_MINUTE", "HOUR_SECOND", "HOUR_MICROSECOND", "MINUTE_SECOND", "MINUTE_MICROSECOND", "SECOND_MICROSECOND"
+        };
+        bool valid_unit = false;
+        for (auto name : units) valid_unit |= keyword(unit, name);
+        if (!valid_unit) return syntax_error();
+        auto* node = make_node(arena_, NodeType::NODE_MYSQL_INTERVAL, unit.source);
+        if (!node) return syntax_error();
+        node->add_child(amount);
+        return node;
     }
 
     static bool quantifier(const Token& token) {

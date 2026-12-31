@@ -66,3 +66,21 @@ TEST(FunctionAnalysis, ExplainExecuteIsIncomplete) {
     EXPECT_FALSE(args.complete);
     EXPECT_EQ(args.names, (std::vector<std::string>{"f"}));
 }
+
+TEST(FunctionAnalysis, MySQLSpecialArgumentSyntax) {
+    const auto result = analyze<Dialect::MySQL>(
+        "SELECT TRIM(BOTH f() FROM g()), POSITION(h() IN i()), "
+        "DATE_SUB(d, INTERVAL j() DAY), CHAR(k() USING utf8mb4)");
+    EXPECT_TRUE(result.complete);
+    EXPECT_EQ(result.names, (std::vector<std::string>{"TRIM", "F", "G", "POSITION", "H", "I", "DATE_SUB", "J", "CHAR", "K"}));
+    EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT DATE_ADD(d, INTERVAL f() garbage)").complete);
+}
+
+TEST(FunctionAnalysis, OrdinaryFunctionNamesAreUnrestricted) {
+    const auto mysql = analyze<Dialect::MySQL>("SELECT ACOS(0), GET_LOCK('x', 1), my_custom_fn(1)");
+    EXPECT_TRUE(mysql.complete);
+    EXPECT_EQ(mysql.names, (std::vector<std::string>{"ACOS", "GET_LOCK", "MY_CUSTOM_FN"}));
+    const auto pg = analyze<Dialect::PostgreSQL>("SELECT ARRAY_LENGTH(ARRAY[1,2], 1), JSONB_BUILD_OBJECT('x',1), my_custom_fn(1)");
+    EXPECT_TRUE(pg.complete);
+    EXPECT_EQ(pg.names, (std::vector<std::string>{"array_length", "jsonb_build_object", "my_custom_fn"}));
+}
