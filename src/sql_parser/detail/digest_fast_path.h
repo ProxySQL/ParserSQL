@@ -118,7 +118,13 @@ static inline bool digest_decimal_span(const char* p, size_t count) {
 #if SQL_PARSER_HAVE_AVX2
     if (count >= 32 && sql_parser::detail::avx2_available) return digest_decimal_avx2(p, count);
 #endif
-    return false;
+    // Short decimal literals are common in point selects. The legacy state
+    // machine handles exponent and hexadecimal syntax, so bypass it only
+    // when every byte of this span is a decimal digit.
+    for (size_t i = 0; i < count; ++i) {
+        if (static_cast<unsigned char>(p[i] - '0') > 9) return false;
+    }
+    return true;
 }
 
 /**

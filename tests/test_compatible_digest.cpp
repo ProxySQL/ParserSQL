@@ -95,3 +95,15 @@ TEST(CompatibleDigest, UnterminatedMySQLCommentAndInvalidOptions) {
     EXPECT_EQ(CompatibleDigest<Dialect::MySQL>::compute("SELECT 1", 8, &comment, nullptr, opts), nullptr);
     EXPECT_EQ(comment, nullptr);
 }
+
+TEST(CompatibleDigest, ShortDecimalSpansAndNondecimalFallback) {
+    for (size_t length = 1; length <= 70; ++length) {
+        SCOPED_TRACE(length);
+        const std::string number(length, '9');
+        const std::string sql = "SELECT c FROM t WHERE id=" + number;
+        check_digest<Dialect::MySQL>(sql, "SELECT c FROM t WHERE id=?");
+        check_digest<Dialect::PostgreSQL>(sql, "SELECT c FROM t WHERE id=?");
+    }
+    check_digest<Dialect::MySQL>("SELECT 12.5, 1e-3, 0xFF", "SELECT ?,?,?");
+    check_digest<Dialect::PostgreSQL>("SELECT 12.5, 1e-3, 0xFF", "SELECT ?,?,?");
+}

@@ -1932,7 +1932,7 @@ static inline char* normalize_savepoint_name(char* res, char* end) {
 } // namespace
 
 template <>
-char* CompatibleDigest<Dialect::MySQL>::compute(const char* q, int q_len, char** fst_cmnt, char* buf, const CompatibleDigestOptions& settings) {
+char* CompatibleDigest<Dialect::MySQL>::compute(const char* q, int q_len, char** fst_cmnt, char* buf, CompatibleDigestOptions settings) {
     const options* opts = &settings;
     if (!q || !fst_cmnt || *fst_cmnt || !buffer_size(q_len, settings)) return nullptr;
     if (q_len == 0 || !settings.max_query_length) {

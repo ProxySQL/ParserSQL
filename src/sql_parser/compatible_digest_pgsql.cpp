@@ -2757,7 +2757,7 @@ void final_stage(pgsql_shared_st* pgsql_shared_st, pgsql_stage_1_st* pgsql_stage
 } // namespace
 
 template <>
-char* CompatibleDigest<Dialect::PostgreSQL>::compute(const char* q, int q_len, char** fst_cmnt, char* buf, const CompatibleDigestOptions& settings) {
+char* CompatibleDigest<Dialect::PostgreSQL>::compute(const char* q, int q_len, char** fst_cmnt, char* buf, CompatibleDigestOptions settings) {
     const options* opts = &settings;
     if (!q || !fst_cmnt || *fst_cmnt || !buffer_size(q_len, settings)) return nullptr;
     if (q_len == 0 || !settings.max_query_length) {
