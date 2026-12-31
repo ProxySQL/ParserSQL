@@ -115,10 +115,10 @@ public:
             entry.ready = false;
             return;
         }
+        entry.ready = false;
         memcpy(entry.query, text, length);
         entry.digest_length = strnlen(qp->buf, BufferSize);
         if (entry.digest_length == BufferSize) {
-            entry.ready = false;
             return;
         }
         memcpy(entry.digest, qp->buf, entry.digest_length + 1);

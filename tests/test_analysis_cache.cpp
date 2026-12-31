@@ -3,6 +3,7 @@
 #include "sql_parser/exact_digest_cache.h"
 #include "sql_parser/compatible_digest.h"
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
 
 using namespace sql_parser;
@@ -106,4 +107,36 @@ TEST(ExactDigestCache, ChecksEntireTextOnFingerprintCollision) {
     for (unsigned i = 0; i < 3; ++i) get("SELECT * FROM aaa WHERE x=1", 1);
     get("SELECT * FROM bbb WHERE x=1", 2);
     get("SELECT * FROM aaa WHERE x=1", 1);
+}
+
+TEST(ExactDigestCache, InvalidatesFailedReplacement) {
+    ExactDigestCache<bool, 128> cache;
+    unsigned calls = 0;
+    auto get = [&](bool lower, bool throw_during_store = false) {
+        ExactArgs result;
+        bool computed = false;
+        const char query[] = "SELECT 1";
+        cache.get(&result, query, sizeof(query) - 1, [&] {
+            if (computed && throw_during_store) {
+                throw std::runtime_error("context unavailable");
+            }
+            return lower;
+        }, [&] {
+            computed = true;
+            ++calls;
+            std::strcpy(result.buf, lower ? "select ?" : "SELECT ?");
+            result.digest_text = result.buf;
+            result.digest = lower ? 10 : 20;
+        });
+        EXPECT_EQ(result.digest, lower ? 10u : 20u);
+        EXPECT_STREQ(result.digest_text, lower ? "select ?" : "SELECT ?");
+    };
+    get(false);
+    get(false);
+    get(false);
+    EXPECT_EQ(calls, 2u);
+    EXPECT_THROW(get(true, true), std::runtime_error);
+    get(false);
+    get(false);
+    EXPECT_EQ(calls, 4u);
 }

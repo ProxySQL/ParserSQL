@@ -922,24 +922,23 @@ enum p_st process_replace_null(shared_st* shared_st, const options* opts) {
  * @param shared_st Shared state used to continue the query processing.
  * @param stage_1_st The 'stage 1' state used to decide which will be the 'digest_end' position for the
  *   current stage.
+ * @return Last complete character, or nullptr when the compression range is empty.
  */
 static __attribute__((always_inline)) inline
 char* get_stage_digest_end(shared_st* shared_st, stage_1_st* stage_1_st) {
-    char* digest_end = NULL;
-
-    if (shared_st->st == st_literal_number && stage_1_st->literal_digit_st.start_pos != NULL) {
-        digest_end = stage_1_st->literal_digit_st.start_pos - 1;
-    } else {
-        digest_end = shared_st->res_cur_pos - 1;
+    char* end_pos = shared_st->res_cur_pos;
+    if (shared_st->st == st_literal_number && stage_1_st->literal_digit_st.start_pos != nullptr) {
+        end_pos = stage_1_st->literal_digit_st.start_pos;
     }
 
-    return digest_end;
+    // No inclusive end exists when there are no complete characters to compress.
+    return end_pos > shared_st->res_init_pos ? end_pos - 1 : nullptr;
 }
 
 /**
  * @brief Sets the new starting position for the current stage being processed.
- * @details Sets the new starting position for the current stage to be the supplied 'next_start_pos', only
- *   if some boundary conditions hold, otherwise, it sets 'res_init_pos' as the new starting position.
+ * @details Computes the restart as an integer offset before forming a pointer. If the offset is
+ *   outside the completed digest, restarts at 'res_init_pos'.
  *
  *   Extra details:
  *   If the current stages processing iteration isn't the first one, the previous iteration of the
@@ -948,21 +947,22 @@ char* get_stage_digest_end(shared_st* shared_st, stage_1_st* stage_1_st) {
  *   already compressed by this stage.
  *
  * @param shared_st Shared state used to continue the query processing.
- * @param stage_1_st The 'stage 1' state used to decide which will be the 'digest_end' position for the
- *   current stage.
+ * @param digest_end Last complete character in the current compression range.
+ * @param previous_pos End position saved by this stage's previous iteration, or nullptr.
+ * @param lookback Number of characters to revisit before the adjusted previous position.
  */
 static __attribute__((always_inline)) inline
-void set_stage_next_start_pos(shared_st* shared_st, char* digest_end, char* next_start_pos) {
-    bool initial_it = shared_st->res_init_pos == shared_st->res_it_init_pos;
-    bool valid_next_start_pos = next_start_pos >= shared_st->res_init_pos && next_start_pos < digest_end;
-
-    if (initial_it == 0 && valid_next_start_pos) {
-        shared_st->res_cur_pos = next_start_pos;
-        shared_st->res_pre_pos = next_start_pos;
-    } else {
-        shared_st->res_cur_pos = shared_st->res_init_pos;
-        shared_st->res_pre_pos = shared_st->res_init_pos;
+void set_stage_next_start_pos(shared_st* shared_st, char* digest_end, char* previous_pos, ptrdiff_t lookback) {
+    char* next_start_pos = shared_st->res_init_pos;
+    if (shared_st->res_init_pos != shared_st->res_it_init_pos && previous_pos && digest_end) {
+        const ptrdiff_t next_offset = (previous_pos - shared_st->res_init_pos) - lookback;
+        const ptrdiff_t end_offset = digest_end - shared_st->res_init_pos;
+        if (next_offset >= 0 && next_offset < end_offset) {
+            next_start_pos += next_offset;
+        }
     }
+    shared_st->res_cur_pos = next_start_pos;
+    shared_st->res_pre_pos = next_start_pos;
 }
 
 /**
@@ -979,7 +979,10 @@ void set_stage_next_start_pos(shared_st* shared_st, char* digest_end, char* next
  */
 static __attribute__((always_inline)) inline
 void end_compression_stage_it(shared_st* shared_st, char* digest_end, stage_1_st* stage_1_st, char** stage_pre_it_pos) {
-    if (digest_end == stage_1_st->literal_digit_st.start_pos - 1 && stage_1_st->new_end_pos) {
+    if (stage_1_st->literal_digit_st.start_pos &&
+        stage_1_st->literal_digit_st.start_pos > shared_st->res_init_pos &&
+        digest_end == stage_1_st->literal_digit_st.start_pos - 1 && stage_1_st->new_end_pos)
+    {
         char* f_digits = stage_1_st->literal_digit_st.start_pos;
         stage_1_st->literal_digit_st.start_pos = shared_st->res_pre_pos;
         *stage_pre_it_pos = stage_1_st->literal_digit_st.start_pos;
@@ -1092,10 +1095,10 @@ void stage_1_parsing(shared_st* shared_st, stage_1_st* stage_1_st, const options
                 //              ^ address used to be replaced by next char
                 // ```
                 if (is_space_char(shared_st->prev_char) && is_space_char(*shared_st->q)) {
-                    // if current position in result buffer is the first space found, we move to the next
-                    // position, in order to respect the first space char.
-                    if (!is_space_char(*(shared_st->res_cur_pos-1))) {
-                        shared_st->res_cur_pos++;
+                    // A removed token may have set prev_char without writing a space.
+                    // Ensure the retained separator is initialized before advancing.
+                    if (!is_space_char(*(shared_st->res_cur_pos - 1))) {
+                        *shared_st->res_cur_pos++ = ' ';
                     }
 
                     shared_st->prev_char = ' ';
@@ -1201,6 +1204,12 @@ void stage_1_parsing(shared_st* shared_st, stage_1_st* stage_1_st, const options
 static __attribute__((always_inline)) inline
 void stage_2_parsing(shared_st* shared_st, stage_1_st* stage_1_st, stage_2_st* stage_2_st, const options* opts) {
     char* digest_end = get_stage_digest_end(shared_st, stage_1_st);
+    if (digest_end == nullptr) {
+        stage_2_st->c_offset = 0;
+        stage_2_st->pre_it_pos = stage_1_st->new_end_pos ?
+            stage_1_st->literal_digit_st.start_pos : shared_st->res_cur_pos;
+        return;
+    }
 
     // Compute the starting point for the second stage. The offset chosen of (5 + 1) is derived from the
     // pattern: `? + ddd` where 'd' stands for 'digit'. This pattern could take place in case the first
@@ -1221,8 +1230,8 @@ void stage_2_parsing(shared_st* shared_st, stage_1_st* stage_1_st, stage_2_st* s
     // ```
     //
     // Using an offset of at least `6` should prevent missing patterns in this current iteration.
-    char* next_start_pos = stage_2_st->pre_it_pos - (shared_st->gl_c_offset - stage_2_st->c_offset) - (5 + 1);
-    set_stage_next_start_pos(shared_st, digest_end, next_start_pos);
+    const ptrdiff_t lookback = ptrdiff_t(shared_st->gl_c_offset) - stage_2_st->c_offset + (5 + 1);
+    set_stage_next_start_pos(shared_st, digest_end, stage_2_st->pre_it_pos, lookback);
 
     // second stage: Space and (+|-) replacement
     while (shared_st->res_cur_pos <= digest_end) {
@@ -1326,6 +1335,12 @@ void stage_3_parsing(shared_st* shared_st, stage_1_st* stage_1_st, stage_3_st* s
 
     // compute the 'digest_end' for the stage 3
     char* digest_end = get_stage_digest_end(shared_st, stage_1_st);
+    if (digest_end == nullptr) {
+        stage_3_st->c_offset = 0;
+        stage_3_st->pre_it_pos = stage_1_st->new_end_pos ?
+            stage_1_st->literal_digit_st.start_pos : shared_st->res_cur_pos;
+        return;
+    }
 
     // Compute the starting point for the third stage. The 'min_group_size' value is obtained from
     // the following pattern:
@@ -1343,10 +1358,8 @@ void stage_3_parsing(shared_st* shared_st, stage_1_st* stage_1_st, stage_3_st* s
     //   * 7: sizeof('...+ ') + sizeof('(') + 1.
     //
     int min_group_size = opts->grouping_limit*2 + 7;
-    char* next_start_pos =
-        stage_3_st->pre_it_pos - (shared_st->gl_c_offset - stage_3_st->c_offset) - (min_group_size + 1);
-
-    set_stage_next_start_pos(shared_st, digest_end, next_start_pos);
+    const ptrdiff_t lookback = ptrdiff_t(shared_st->gl_c_offset) - stage_3_st->c_offset + min_group_size + 1;
+    set_stage_next_start_pos(shared_st, digest_end, stage_3_st->pre_it_pos, lookback);
 
     if (COMPATIBLE_DIGEST_FAST_PATH) {
         shared_st->res_cur_pos = shared_st->res_pre_pos =
@@ -1584,6 +1597,12 @@ void stage_4_parsing(shared_st* shared_st, stage_1_st* stage_1_st, stage_4_st* s
     if (opts->groups_grouping_limit == 0 || opts->grouping_limit == 0) { return; }
 
     char* digest_end = get_stage_digest_end(shared_st, stage_1_st);
+    if (digest_end == nullptr) {
+        stage_4_st->c_offset = 0;
+        stage_4_st->pre_it_pos = stage_1_st->new_end_pos ?
+            stage_1_st->literal_digit_st.start_pos : shared_st->res_cur_pos;
+        return;
+    }
     //                       '( +       ?,?,n            + ... + ')  ,'
     int group_pattern_size = (1 + opts->grouping_limit*2 +  3  + 1 + 1);
     // Compute the starting point for the fourth stage. Since the previous iteration could have ended in a
@@ -1604,10 +1623,10 @@ void stage_4_parsing(shared_st* shared_st, stage_1_st* stage_1_st, stage_4_st* s
     // ```
     // (group_pattern_size * (opts->groups_grouping_limit + 2))
     // ```
-    char* next_start_pos = stage_4_st->pre_it_pos - (group_pattern_size * (opts->groups_grouping_limit + 2));
+    const ptrdiff_t lookback = ptrdiff_t(group_pattern_size) * (opts->groups_grouping_limit + 2);
 
     // compute the starting point for the fourth stage
-    set_stage_next_start_pos(shared_st, digest_end, next_start_pos);
+    set_stage_next_start_pos(shared_st, digest_end, stage_4_st->pre_it_pos, lookback);
 
     if (COMPATIBLE_DIGEST_FAST_PATH) {
         shared_st->res_cur_pos = shared_st->res_pre_pos =

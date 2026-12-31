@@ -15,10 +15,12 @@ void check_digest(const std::string& sql, const char* expected,
                   const char* expected_comment = nullptr,
                   const CompatibleDigestOptions& opts = {}) {
     using Digester = CompatibleDigest<D>;
+    // The byte beyond the supplied length is not part of the query.
+    const std::string backing = sql + 'i';
     for (bool allocate : {false, true}) {
         std::vector<char> buffer(Digester::buffer_size(sql.size(), opts), '\x7f');
         char* first_comment = nullptr;
-        char* result = Digester::compute(sql.data(), sql.size(), &first_comment,
+        char* result = Digester::compute(backing.data(), sql.size(), &first_comment,
                                          allocate ? nullptr : buffer.data(), opts);
         OwnedText owned_comment(first_comment, &std::free);
         OwnedText owned_result(allocate ? result : nullptr, &std::free);
@@ -74,6 +76,7 @@ TEST(CompatibleDigest, LongSpansAndBoundedInput) {
     opts.lowercase = true;
     check_digest<Dialect::MySQL>(sql, expected.c_str(), nullptr, opts);
     check_digest<Dialect::PostgreSQL>(sql, expected.c_str(), nullptr, opts);
+    check_digest<Dialect::PostgreSQL>("SELECT a::", "SELECT a::");
 
     char query[] = {'S','E','L','E','C','T',' ','1'};
     char digest[sizeof(query) + 1];
@@ -106,4 +109,12 @@ TEST(CompatibleDigest, ShortDecimalSpansAndNondecimalFallback) {
     }
     check_digest<Dialect::MySQL>("SELECT 12.5, 1e-3, 0xFF", "SELECT ?,?,?");
     check_digest<Dialect::PostgreSQL>("SELECT 12.5, 1e-3, 0xFF", "SELECT ?,?,?");
+}
+
+TEST(CompatibleDigest, SeparatorsAfterRemovedTokens) {
+    check_digest<Dialect::MySQL>("SELECT a# comment\n FROM t", "SELECT a FROM t");
+    check_digest<Dialect::MySQL>("SELECT a-- comment\n FROM t", "SELECT a FROM t");
+    check_digest<Dialect::PostgreSQL>("SELECT a-- comment\n FROM t", "SELECT a FROM t");
+    check_digest<Dialect::PostgreSQL>("SELECT $$x $$ FROM t", "SELECT ? FROM t");
+    check_digest<Dialect::PostgreSQL>("SELECT $$$$ FROM t", "SELECT ? FROM t");
 }
