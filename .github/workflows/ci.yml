@@ -13,11 +13,25 @@ jobs:
     if: github.event_name != 'schedule'
     strategy:
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
         compiler: [g++, clang++]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install ARM64 build dependencies
+        if: runner.arch == 'ARM64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmysqlclient-dev libpq-dev
+
+      - name: Verify ARM64 NEON support
+        if: runner.arch == 'ARM64'
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: |
+          test "$(uname -m)" = aarch64
+          printf '#include "sql_parser/detail/byte_scan.h"\nstatic_assert(SQL_PARSER_HAVE_NEON, "NEON must be enabled on ARM64");\n' | "$CXX" -std=c++17 -Iinclude -x c++ -fsyntax-only -
 
       - name: Build and test
         env:
