@@ -13,11 +13,25 @@ jobs:
     if: github.event_name != 'schedule'
     strategy:
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
         compiler: [g++, clang++]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install ARM64 build dependencies
+        if: runner.arch == 'ARM64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmysqlclient-dev libpq-dev
+
+      - name: Verify ARM64 NEON support
+        if: runner.arch == 'ARM64'
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: |
+          test "$(uname -m)" = aarch64
+          printf '#include "sql_parser/detail/byte_scan.h"\nstatic_assert(SQL_PARSER_HAVE_NEON, "NEON must be enabled on ARM64");\n' | "$CXX" -std=c++17 -Iinclude -x c++ -fsyntax-only -
 
       - name: Build and test
         env:
@@ -30,6 +44,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify ARM64 NEON support
+        run: |
+          test "$(uname -m)" = arm64
+          printf '#include "sql_parser/detail/byte_scan.h"\nstatic_assert(SQL_PARSER_HAVE_NEON, "NEON must be enabled on ARM64");\n' | c++ -std=c++17 -Iinclude -x c++ -fsyntax-only -
+
       - name: Install dependencies
         run: |
           brew install mysql-client postgresql zstd
@@ -40,6 +59,68 @@ jobs:
         env:
           LIBRARY_PATH: "/opt/homebrew/lib"
         run: make -f Makefile clean && make -f Makefile all MYSQL_CFLAGS="-I/opt/homebrew/opt/mysql-client/include"
+
+      - name: Compare NEON and scalar digest performance
+        shell: bash
+        run: |
+          sources=(bench/bench_compatible_digest.cpp src/sql_parser/compatible_digest_mysql.cpp src/sql_parser/compatible_digest_pgsql.cpp)
+          c++ -std=c++17 -O3 -Iinclude "${sources[@]}" -o /tmp/digest-neon
+          c++ -std=c++17 -O3 -Iinclude -U__ARM_NEON "${sources[@]}" -o /tmp/digest-scalar
+          for variant in neon scalar scalar neon; do
+            echo "### $variant" >> "$GITHUB_STEP_SUMMARY"
+            echo '```csv' >> "$GITHUB_STEP_SUMMARY"
+            "/tmp/digest-$variant" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Benchmark the full SQL corpora
+        shell: bash
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse --branch mysql-8.4.8 https://github.com/mysql/mysql-server.git /tmp/mysql-corpus
+          git -C /tmp/mysql-corpus sparse-checkout set mysql-test/t mysql-test/r
+          python3 scripts/digest_benchmark_corpus.py --mysql-source /tmp/mysql-corpus --output /tmp/digest-corpus | tee /tmp/digest-corpus-manifest.txt
+          mkdir -p /tmp/digest-benchmark-results
+          cp /tmp/digest-corpus-manifest.txt /tmp/digest-benchmark-results/corpus-manifest.txt
+          for pair in neon-1 scalar-1 scalar-2 neon-2 neon-3 scalar-3 scalar-4 neon-4; do
+            variant=${pair%-*}
+            "/tmp/digest-$variant" /tmp/digest-corpus/mysql.hex /tmp/digest-corpus/pgsql.hex | tee "/tmp/digest-benchmark-results/$pair.csv"
+          done
+          python3 scripts/summarize_digest_benchmark.py /tmp/digest-benchmark-results | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SQL corpus benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-digest-corpus-results
+          path: /tmp/digest-benchmark-results/
+
+      - name: Profile digest generation on Apple Silicon
+        shell: bash
+        run: |
+          mkdir -p /tmp/digest-profiles
+          sources=(bench/bench_compatible_digest.cpp src/sql_parser/compatible_digest_mysql.cpp src/sql_parser/compatible_digest_pgsql.cpp)
+          c++ -std=c++17 -O3 -g -Iinclude "${sources[@]}" -o /tmp/profile-neon
+          c++ -std=c++17 -O3 -g -Iinclude -U__ARM_NEON "${sources[@]}" -o /tmp/profile-scalar
+          # Sample a warmed, single-threaded workload, separately from the throughput test.
+          for dialect in mysql pgsql; do
+            for variant in neon scalar; do
+              for mode in lowercase original; do
+                name="$variant-$dialect-$mode"
+                "/tmp/profile-$variant" profile "$dialect" "/tmp/digest-corpus/$dialect.hex" "$mode" > "/tmp/digest-profiles/$name.csv" &
+                pid=$!
+                sleep 2
+                sample "$pid" 8 1 -file "/tmp/digest-profiles/$name.txt"
+                wait "$pid"
+              done
+            done
+          done
+          python3 scripts/summarize_digest_profiles.py /tmp/digest-profiles | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload native ARM64 profiles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-digest-profiles
+          path: /tmp/digest-profiles/
 
   benchmark:
     if: github.event_name != 'schedule'

@@ -111,6 +111,28 @@ TEST(CompatibleDigest, ShortDecimalSpansAndNondecimalFallback) {
     check_digest<Dialect::PostgreSQL>("SELECT 12.5, 1e-3, 0xFF", "SELECT ?,?,?");
 }
 
+TEST(CompatibleDigest, VectorWordAndNumericBoundaries) {
+    CompatibleDigestOptions opts;
+    opts.lowercase = true;
+    for (size_t length = 16; length < 80; ++length) {
+        SCOPED_TRACE(length);
+        const std::string word = std::string(length, 'A') + "Z09_X";
+        const std::string normalized = std::string(length, 'a') + "z09_x";
+        const std::string number(length, '9');
+        const std::string sql = "SELECT " + word + "," + number + "e-3," + number + ".5," + number;
+        const std::string expected = "select " + normalized + ",?,?,?";
+        check_digest<Dialect::MySQL>(sql, expected.c_str(), nullptr, opts);
+        check_digest<Dialect::PostgreSQL>(sql, expected.c_str(), nullptr, opts);
+    }
+    for (size_t length = 500; length < 550; ++length) {
+        SCOPED_TRACE(length);
+        const std::string sql = "SELECT " + std::string(length, 'A') + "Z09_X FROM T";
+        const std::string expected = "select " + std::string(length, 'a') + "z09_x from t";
+        check_digest<Dialect::MySQL>(sql, expected.c_str(), nullptr, opts);
+        check_digest<Dialect::PostgreSQL>(sql, expected.c_str(), nullptr, opts);
+    }
+}
+
 TEST(CompatibleDigest, SeparatorsAfterRemovedTokens) {
     check_digest<Dialect::MySQL>("SELECT a# comment\n FROM t", "SELECT a FROM t");
     check_digest<Dialect::MySQL>("SELECT a-- comment\n FROM t", "SELECT a FROM t");

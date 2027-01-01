@@ -112,11 +112,50 @@ static __attribute__((target("avx2"))) inline size_t digest_lower_word_avx2(cons
 
 #endif
 
+#if SQL_PARSER_HAVE_NEON
+static __attribute__((noinline)) bool digest_decimal_neon(const char* p, size_t count) {
+    const uint8x16_t zero = vdupq_n_u8('0');
+    const uint8x16_t nine = vdupq_n_u8('9');
+    while (count >= 16) {
+        const uint8x16_t bytes = vld1q_u8(reinterpret_cast<const uint8_t*>(p));
+        if (vminvq_u8(vandq_u8(vcgeq_u8(bytes, zero), vcleq_u8(bytes, nine))) != UINT8_MAX) return false;
+        p += 16;
+        count -= 16;
+    }
+    while (count--) {
+        if (*p < '0' || *p > '9') return false;
+        ++p;
+    }
+    return true;
+}
+
+static inline size_t digest_lower_word_neon(const char* q, char* r, size_t count) {
+    const char* const begin = q;
+    const uint8x16_t case_bit = vdupq_n_u8(0x20);
+    while (count >= 16) {
+        const uint8x16_t bytes = vld1q_u8(reinterpret_cast<const uint8_t*>(q));
+        const uint8x16_t folded = vorrq_u8(bytes, case_bit);
+        const uint8x16_t letters = vandq_u8(vcgeq_u8(folded, vdupq_n_u8('a')), vcleq_u8(folded, vdupq_n_u8('z')));
+        const uint8x16_t digits = vandq_u8(vcgeq_u8(bytes, vdupq_n_u8('0')), vcleq_u8(bytes, vdupq_n_u8('9')));
+        const uint8x16_t other = vceqq_u8(bytes, vdupq_n_u8('_'));
+        // Leave '$' and all non-ASCII or punctuation bytes to the lexer.
+        if (vminvq_u8(vorrq_u8(letters, vorrq_u8(digits, other))) != UINT8_MAX) break;
+        vst1q_u8(reinterpret_cast<uint8_t*>(r), vorrq_u8(bytes, vandq_u8(letters, case_bit)));
+        q += 16;
+        r += 16;
+        count -= 16;
+    }
+    return q - begin;
+}
+#endif
+
 // Only the common all-decimal case returns early. For any other input the
 // original numeric state machine still decides the result.
 static inline bool digest_decimal_span(const char* p, size_t count) {
 #if SQL_PARSER_HAVE_AVX2
     if (count >= 32 && sql_parser::detail::avx2_available) return digest_decimal_avx2(p, count);
+#elif SQL_PARSER_HAVE_NEON
+    if (count >= 16) return digest_decimal_neon(p, count);
 #endif
     // Short decimal literals are common in point selects. The legacy state
     // machine handles exponent and hexadecimal syntax, so bypass it only
@@ -133,9 +172,9 @@ static inline bool digest_decimal_span(const char* p, size_t count) {
  * @param room Bytes that can still be written to the result.
  * @return True if anything was copied. The caller then checks its loop conditions again.
  */
-template <typename SHARED_ST>
+template <typename SHARED_ST, bool Vectorize = false>
 static __attribute__((always_inline)) inline
-bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lowercase, ptrdiff_t room) {
+bool digest_copy_plain_impl(SHARED_ST* st, const digest_char_table& table, bool lowercase, ptrdiff_t room) {
     const uint8_t* const cls = table.cls;
     const char* q = st->q;
     char* r = st->res_cur_pos;
@@ -143,20 +182,20 @@ bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lower
     const char* const q_end = q + (left < room ? left : room);
     uint8_t prev = cls[(uint8_t)st->prev_char];
 
-#if SQL_PARSER_HAVE_AVX2
-    // Only try vector conversion for sufficiently long spans. A failed
-    // attempt stays on the scalar path for the rest of this span.
-    const char* vector_start = q + ((q_end - q >= 48) ? 16 : q_end - q);
-#endif
     while (q < q_end) {
+#if SQL_PARSER_HAVE_AVX2 || SQL_PARSER_HAVE_NEON
+        if constexpr (Vectorize) {
+            if (q == st->q + 16 && (prev & DIGEST_CH_NORMAL)) {
 #if SQL_PARSER_HAVE_AVX2
-        if (lowercase && q == vector_start && q_end - q >= 32 &&
-            (prev & DIGEST_CH_NORMAL) && sql_parser::detail::avx2_available) {
-            const size_t copied = digest_lower_word_avx2(q, r, q_end - q);
-            q += copied;
-            r += copied;
-            if (copied) prev = cls[(uint8_t)q[-1]];
-            if (q == q_end) break;
+                const size_t copied = digest_lower_word_avx2(q, r, q_end - q);
+#else
+                const size_t copied = digest_lower_word_neon(q, r, q_end - q);
+#endif
+                q += copied;
+                r += copied;
+                if (copied) prev = cls[(uint8_t)q[-1]];
+                if (q == q_end) break;
+            }
         }
 #endif
         const char c = *q;
@@ -181,6 +220,29 @@ bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lower
     st->res_cur_pos = r;
     st->res_pre_pos = r - 1; // the regular code sets it before each character
     return true;
+}
+
+#if SQL_PARSER_HAVE_AVX2 || SQL_PARSER_HAVE_NEON
+template <typename SHARED_ST>
+static __attribute__((noinline)) bool digest_copy_plain_vectorized(
+    SHARED_ST* st, const digest_char_table& table, ptrdiff_t room) {
+    return digest_copy_plain_impl<SHARED_ST, true>(st, table, true, room);
+}
+#endif
+
+template <typename SHARED_ST>
+static __attribute__((always_inline)) inline
+bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lowercase, ptrdiff_t room) {
+#if SQL_PARSER_HAVE_AVX2 || SQL_PARSER_HAVE_NEON
+    // Corpus profiling shows most SQL words are too short to amortize vector
+    // dispatch. Isolate the vector loop and reserve it for large spans.
+    if (lowercase && st->q_len - st->q_cur_pos >= 512 && room >= 512
+#if SQL_PARSER_HAVE_AVX2
+        && sql_parser::detail::avx2_available
+#endif
+    ) return digest_copy_plain_vectorized(st, table, room);
+#endif
+    return digest_copy_plain_impl(st, table, lowercase, room);
 }
 
 /**

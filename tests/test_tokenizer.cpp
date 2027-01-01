@@ -506,3 +506,19 @@ TEST(TokenizerVectorizedStrings, LongQuotedStringsKeepDialectEscapeSemantics) {
         EXPECT_EQ(pg.next_token().type, TokenType::TK_ERROR);
     }
 }
+
+TEST(TokenizerVectorizedStrings, QuotedScanStopsAtEveryVectorLane) {
+    for (char delimiter : {'\'', '"', '`'}) {
+        for (char special : {delimiter, '\\'}) {
+            for (size_t offset = 0; offset < 96; ++offset) {
+                std::vector<char> input(96, '\xC3');
+                input[offset] = special;
+                EXPECT_EQ(detail::skip_quoted_bytes(input.data(), input.data() + input.size(), delimiter),
+                          input.data() + offset);
+            }
+        }
+        const std::vector<char> input(95, '\xC3');
+        EXPECT_EQ(detail::skip_quoted_bytes(input.data(), input.data() + input.size(), delimiter),
+                  input.data() + input.size());
+    }
+}
