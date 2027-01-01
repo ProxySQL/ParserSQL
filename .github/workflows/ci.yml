@@ -47,6 +47,7 @@ jobs:
         run: make -f Makefile clean && make -f Makefile all MYSQL_CFLAGS="-I/opt/homebrew/opt/mysql-client/include"
 
       - name: Compare NEON and scalar digest performance
+        shell: bash
         run: |
           sources=(bench/bench_compatible_digest.cpp src/sql_parser/compatible_digest_mysql.cpp src/sql_parser/compatible_digest_pgsql.cpp)
           c++ -std=c++17 -O3 -Iinclude "${sources[@]}" -o /tmp/digest-neon
