@@ -182,25 +182,15 @@ bool digest_copy_plain_impl(SHARED_ST* st, const digest_char_table& table, bool 
     const char* const q_end = q + (left < room ? left : room);
     uint8_t prev = cls[(uint8_t)st->prev_char];
 
-#if SQL_PARSER_HAVE_AVX2
-    // Only try vector conversion for sufficiently long spans. A failed
-    // attempt stays on the scalar path for the rest of this span.
-    const char* vector_start = q + ((q_end - q >= 48) ? 16 : q_end - q);
-#endif
     while (q < q_end) {
-#if SQL_PARSER_HAVE_AVX2
-        if (lowercase && q == vector_start && q_end - q >= 32 &&
-            (prev & DIGEST_CH_NORMAL) && sql_parser::detail::avx2_available) {
-            const size_t copied = digest_lower_word_avx2(q, r, q_end - q);
-            q += copied;
-            r += copied;
-            if (copied) prev = cls[(uint8_t)q[-1]];
-            if (q == q_end) break;
-        }
-#elif SQL_PARSER_HAVE_NEON
+#if SQL_PARSER_HAVE_AVX2 || SQL_PARSER_HAVE_NEON
         if constexpr (Vectorize) {
             if (q == st->q + 16 && (prev & DIGEST_CH_NORMAL)) {
+#if SQL_PARSER_HAVE_AVX2
+                const size_t copied = digest_lower_word_avx2(q, r, q_end - q);
+#else
                 const size_t copied = digest_lower_word_neon(q, r, q_end - q);
+#endif
                 q += copied;
                 r += copied;
                 if (copied) prev = cls[(uint8_t)q[-1]];
@@ -232,7 +222,7 @@ bool digest_copy_plain_impl(SHARED_ST* st, const digest_char_table& table, bool 
     return true;
 }
 
-#if SQL_PARSER_HAVE_NEON
+#if SQL_PARSER_HAVE_AVX2 || SQL_PARSER_HAVE_NEON
 template <typename SHARED_ST>
 static __attribute__((noinline)) bool digest_copy_plain_vectorized(
     SHARED_ST* st, const digest_char_table& table, ptrdiff_t room) {
@@ -243,12 +233,14 @@ static __attribute__((noinline)) bool digest_copy_plain_vectorized(
 template <typename SHARED_ST>
 static __attribute__((always_inline)) inline
 bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lowercase, ptrdiff_t room) {
-#if SQL_PARSER_HAVE_NEON
-    // Keep the vector dispatch out of the hot scalar loop for short queries
-    // and when case folding is disabled.
-    if (lowercase && st->q_len - st->q_cur_pos >= 32 && room >= 32) {
-        return digest_copy_plain_vectorized(st, table, room);
-    }
+#if SQL_PARSER_HAVE_AVX2 || SQL_PARSER_HAVE_NEON
+    // Corpus profiling shows most SQL words are too short to amortize vector
+    // dispatch. Isolate the vector loop and reserve it for large spans.
+    if (lowercase && st->q_len - st->q_cur_pos >= 512 && room >= 512
+#if SQL_PARSER_HAVE_AVX2
+        && sql_parser::detail::avx2_available
+#endif
+    ) return digest_copy_plain_vectorized(st, table, room);
 #endif
     return digest_copy_plain_impl(st, table, lowercase, room);
 }

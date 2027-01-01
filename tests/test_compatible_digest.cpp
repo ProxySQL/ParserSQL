@@ -124,6 +124,13 @@ TEST(CompatibleDigest, VectorWordAndNumericBoundaries) {
         check_digest<Dialect::MySQL>(sql, expected.c_str(), nullptr, opts);
         check_digest<Dialect::PostgreSQL>(sql, expected.c_str(), nullptr, opts);
     }
+    for (size_t length = 500; length < 550; ++length) {
+        SCOPED_TRACE(length);
+        const std::string sql = "SELECT " + std::string(length, 'A') + "Z09_X FROM T";
+        const std::string expected = "select " + std::string(length, 'a') + "z09_x from t";
+        check_digest<Dialect::MySQL>(sql, expected.c_str(), nullptr, opts);
+        check_digest<Dialect::PostgreSQL>(sql, expected.c_str(), nullptr, opts);
+    }
 }
 
 TEST(CompatibleDigest, SeparatorsAfterRemovedTokens) {
