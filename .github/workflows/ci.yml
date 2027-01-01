@@ -59,6 +59,26 @@ jobs:
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           done
 
+      - name: Benchmark the full SQL corpora
+        shell: bash
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse --branch mysql-8.4.8 https://github.com/mysql/mysql-server.git /tmp/mysql-corpus
+          git -C /tmp/mysql-corpus sparse-checkout set mysql-test/t mysql-test/r
+          python3 scripts/digest_benchmark_corpus.py --mysql-source /tmp/mysql-corpus --output /tmp/digest-corpus | tee /tmp/digest-corpus-manifest.txt
+          mkdir -p /tmp/digest-benchmark-results
+          cp /tmp/digest-corpus-manifest.txt /tmp/digest-benchmark-results/corpus-manifest.txt
+          for pair in neon-1 scalar-1 scalar-2 neon-2; do
+            variant=${pair%-*}
+            "/tmp/digest-$variant" /tmp/digest-corpus/mysql.hex /tmp/digest-corpus/pgsql.hex | tee "/tmp/digest-benchmark-results/$pair.csv"
+          done
+          python3 scripts/summarize_digest_benchmark.py /tmp/digest-benchmark-results | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SQL corpus benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-digest-corpus-results
+          path: /tmp/digest-benchmark-results/
+
   benchmark:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04

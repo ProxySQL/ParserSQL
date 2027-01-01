@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <random>
@@ -38,10 +39,37 @@ std::vector<std::string> make_queries(const std::string& workload) {
     return queries;
 }
 
+std::vector<std::string> load_corpus(const char* path) {
+    std::ifstream input(path);
+    std::vector<std::string> queries;
+    std::string hex;
+    while (std::getline(input, hex)) {
+        if (hex.size() % 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos) {
+            std::cerr << "Invalid corpus input in " << path << '\n';
+            std::exit(1);
+        }
+        std::string query;
+        query.reserve(hex.size() / 2);
+        for (size_t i = 0; i < hex.size(); i += 2) {
+            const auto nibble = [](char ch) { return ch <= '9' ? ch - '0' : ch - 'a' + 10; };
+            query += static_cast<char>(16 * nibble(hex[i]) + nibble(hex[i + 1]));
+        }
+        queries.push_back(std::move(query));
+    }
+    if (!input.eof() || queries.empty()) {
+        std::cerr << "Cannot read corpus " << path << '\n';
+        std::exit(1);
+    }
+    std::mt19937 rng(42);
+    std::shuffle(queries.begin(), queries.end(), rng);
+    return queries;
+}
+
 template <Dialect D>
-void run(const char* dialect, const std::string& workload, const std::vector<std::string>& queries) {
+void run(const char* dialect, const std::string& workload, const std::vector<std::string>& queries,
+         bool lowercase = false, double duration = 0.5) {
     CompatibleDigestOptions opts;
-    opts.lowercase = workload == "identifier";
+    opts.lowercase = lowercase;
     std::vector<char> buffer(4096);
     auto run_batch = [&] {
         for (const auto& query : queries) {
@@ -61,17 +89,33 @@ void run(const char* dialect, const std::string& workload, const std::vector<std
         run_batch();
         ++repetitions;
         seconds = std::chrono::duration<double>(Clock::now() - start).count();
-    } while (seconds < 0.5);
+    } while (seconds < duration);
+    size_t input_bytes = 0;
+    for (const auto& query : queries) input_bytes += query.size();
     std::cout << dialect << ',' << workload << ',' << std::fixed << std::setprecision(1)
-              << queries.size() * repetitions / seconds << '\n';
+              << queries.size() * repetitions / seconds << ',' << queries.size() << ',' << input_bytes << '\n';
 }
 } // namespace
 
-int main() {
-    std::cout << "dialect,workload,queries_per_second\n";
+int main(int argc, char** argv) {
+    std::cout << "dialect,workload,queries_per_second,corpus_queries,corpus_bytes\n";
+    if (argc == 3) {
+        const auto mysql = load_corpus(argv[1]);
+        const auto pgsql = load_corpus(argv[2]);
+        for (bool lowercase : {false, true}) {
+            const char* workload = lowercase ? "corpus_lowercase" : "corpus";
+            run<Dialect::MySQL>("MySQL", workload, mysql, lowercase, 2.0);
+            run<Dialect::PostgreSQL>("PostgreSQL", workload, pgsql, lowercase, 2.0);
+        }
+        return 0;
+    }
+    if (argc != 1) {
+        std::cerr << "Usage: " << argv[0] << " [mysql.hex pgsql.hex]\n";
+        return 1;
+    }
     for (const std::string workload : {"short", "literal", "decimal", "identifier"}) {
         const auto queries = make_queries(workload);
-        run<Dialect::MySQL>("MySQL", workload, queries);
-        run<Dialect::PostgreSQL>("PostgreSQL", workload, queries);
+        run<Dialect::MySQL>("MySQL", workload, queries, workload == "identifier");
+        run<Dialect::PostgreSQL>("PostgreSQL", workload, queries, workload == "identifier");
     }
 }
