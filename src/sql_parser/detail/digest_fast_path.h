@@ -112,11 +112,50 @@ static __attribute__((target("avx2"))) inline size_t digest_lower_word_avx2(cons
 
 #endif
 
+#if SQL_PARSER_HAVE_NEON
+static inline bool digest_decimal_neon(const char* p, size_t count) {
+    const uint8x16_t zero = vdupq_n_u8('0');
+    const uint8x16_t nine = vdupq_n_u8('9');
+    while (count >= 16) {
+        const uint8x16_t bytes = vld1q_u8(reinterpret_cast<const uint8_t*>(p));
+        if (vminvq_u8(vandq_u8(vcgeq_u8(bytes, zero), vcleq_u8(bytes, nine))) != UINT8_MAX) return false;
+        p += 16;
+        count -= 16;
+    }
+    while (count--) {
+        if (*p < '0' || *p > '9') return false;
+        ++p;
+    }
+    return true;
+}
+
+static inline size_t digest_lower_word_neon(const char* q, char* r, size_t count) {
+    const char* const begin = q;
+    const uint8x16_t case_bit = vdupq_n_u8(0x20);
+    while (count >= 16) {
+        const uint8x16_t bytes = vld1q_u8(reinterpret_cast<const uint8_t*>(q));
+        const uint8x16_t folded = vorrq_u8(bytes, case_bit);
+        const uint8x16_t letters = vandq_u8(vcgeq_u8(folded, vdupq_n_u8('a')), vcleq_u8(folded, vdupq_n_u8('z')));
+        const uint8x16_t digits = vandq_u8(vcgeq_u8(bytes, vdupq_n_u8('0')), vcleq_u8(bytes, vdupq_n_u8('9')));
+        const uint8x16_t other = vceqq_u8(bytes, vdupq_n_u8('_'));
+        // Leave '$' and all non-ASCII or punctuation bytes to the lexer.
+        if (vminvq_u8(vorrq_u8(letters, vorrq_u8(digits, other))) != UINT8_MAX) break;
+        vst1q_u8(reinterpret_cast<uint8_t*>(r), vorrq_u8(bytes, vandq_u8(letters, case_bit)));
+        q += 16;
+        r += 16;
+        count -= 16;
+    }
+    return q - begin;
+}
+#endif
+
 // Only the common all-decimal case returns early. For any other input the
 // original numeric state machine still decides the result.
 static inline bool digest_decimal_span(const char* p, size_t count) {
 #if SQL_PARSER_HAVE_AVX2
     if (count >= 32 && sql_parser::detail::avx2_available) return digest_decimal_avx2(p, count);
+#elif SQL_PARSER_HAVE_NEON
+    if (count >= 16) return digest_decimal_neon(p, count);
 #endif
     // Short decimal literals are common in point selects. The legacy state
     // machine handles exponent and hexadecimal syntax, so bypass it only
@@ -147,12 +186,22 @@ bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lower
     // Only try vector conversion for sufficiently long spans. A failed
     // attempt stays on the scalar path for the rest of this span.
     const char* vector_start = q + ((q_end - q >= 48) ? 16 : q_end - q);
+#elif SQL_PARSER_HAVE_NEON
+    const char* vector_start = q + ((q_end - q >= 32) ? 16 : q_end - q);
 #endif
     while (q < q_end) {
 #if SQL_PARSER_HAVE_AVX2
         if (lowercase && q == vector_start && q_end - q >= 32 &&
             (prev & DIGEST_CH_NORMAL) && sql_parser::detail::avx2_available) {
             const size_t copied = digest_lower_word_avx2(q, r, q_end - q);
+            q += copied;
+            r += copied;
+            if (copied) prev = cls[(uint8_t)q[-1]];
+            if (q == q_end) break;
+        }
+#elif SQL_PARSER_HAVE_NEON
+        if (lowercase && q == vector_start && q_end - q >= 16 && (prev & DIGEST_CH_NORMAL)) {
+            const size_t copied = digest_lower_word_neon(q, r, q_end - q);
             q += copied;
             r += copied;
             if (copied) prev = cls[(uint8_t)q[-1]];

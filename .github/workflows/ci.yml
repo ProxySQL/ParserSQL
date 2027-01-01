@@ -30,6 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify ARM64 NEON support
+        run: |
+          test "$(uname -m)" = arm64
+          printf '#include "sql_parser/detail/byte_scan.h"\nstatic_assert(SQL_PARSER_HAVE_NEON, "NEON must be enabled on ARM64");\n' | c++ -std=c++17 -Iinclude -x c++ -fsyntax-only -
+
       - name: Install dependencies
         run: |
           brew install mysql-client postgresql zstd
