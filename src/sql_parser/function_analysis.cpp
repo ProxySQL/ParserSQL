@@ -73,6 +73,12 @@ std::string function_name(const AstNode& node, Dialect dialect) {
         case NodeType::NODE_MYSQL_JSON_AGGREGATE:
             return fold_name(view(node.value()), dialect);
         case NodeType::NODE_MYSQL_CONVERT: return "CONVERT";
+        case NodeType::NODE_TYPE_CAST:
+            // MySQL creates this node for CAST; PostgreSQL also uses it for
+            // postfix casts and typed literals, which have no source span.
+            if (dialect == Dialect::MySQL) return "CAST";
+            if (node.source().len >= 4 && StringRef{node.source().ptr, 4}.equals_ci("CAST", 4)) return "cast";
+            return {};
         case NodeType::NODE_MYSQL_TRIM: return "TRIM";
         case NodeType::NODE_MYSQL_POSITION: return "POSITION";
         case NodeType::NODE_MYSQL_CHAR_USING: return "CHAR";

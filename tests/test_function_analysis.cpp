@@ -121,3 +121,29 @@ TEST(FunctionAnalysis, MySQLSpecialFunctionOperands) {
     EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT TRIM(FROM s)").complete);
     EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT TRIM(BOTH FROM s), TRIM('x' FROM s)").complete);
 }
+
+TEST(FunctionAnalysis, ExplicitCasts) {
+    const auto mysql = analyze<Dialect::MySQL>("SELECT CONVERT(a, CHAR), CAST(f() AS JSON)");
+    EXPECT_TRUE(mysql.complete);
+    EXPECT_EQ(mysql.names, (std::vector<std::string>{"CONVERT", "CAST", "F"}));
+    const auto pg = analyze<Dialect::PostgreSQL>("SELECT CAST(f() AS integer), g()::text, DATE '2020-01-01'");
+    EXPECT_TRUE(pg.complete);
+    EXPECT_EQ(pg.names, (std::vector<std::string>{"cast", "f", "g"}));
+    EXPECT_TRUE(analyze<Dialect::PostgreSQL>("SELECT 1::integer, DATE '2020-01-01'").names.empty());
+}
+
+TEST(FunctionAnalysis, MySQLSubqueriesInDoAndCall) {
+    const auto result = analyze<Dialect::MySQL>("DO CHAR((SELECT f())), POSITION((SELECT g()) IN 'x')");
+    EXPECT_TRUE(result.complete);
+    EXPECT_EQ(result.names, (std::vector<std::string>{"CHAR", "F", "POSITION", "G"}));
+    const auto call = analyze<Dialect::MySQL>("CALL p(CHAR((SELECT f())), POSITION((SELECT g()) IN 'x'))");
+    EXPECT_FALSE(call.complete); // The procedure body is unavailable.
+    EXPECT_EQ(call.names, (std::vector<std::string>{"CHAR", "F", "POSITION", "G"}));
+    Parser<Dialect::MySQL> parser;
+    for (const char* sql : {"DO CHAR((SELECT 65))", "DO POSITION((SELECT 1) IN 'x')",
+                          "CALL p(CHAR((SELECT 65)))", "CALL p(POSITION((SELECT 1) IN 'x'))"}) {
+        const auto parsed = parser.parse(sql, std::strlen(sql));
+        EXPECT_TRUE(parsed.ok()) << sql;
+        EXPECT_TRUE(parsed.full_input) << sql;
+    }
+}
