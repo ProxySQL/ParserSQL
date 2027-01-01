@@ -70,6 +70,33 @@ inline Value fn_log(const Value* args, uint16_t count, Arena& arena) {
     return std::isfinite(result) ? value_double(result) : value_null();
 }
 
+// Decompose a finite decimal spelling without passing through binary floating point.
+inline bool decimal_parts(std::string_view text, bool& negative, std::string& digits, int64_t& decimal_point) {
+    negative = !text.empty() && text.front() == '-';
+    if (negative || (!text.empty() && text.front() == '+')) text.remove_prefix(1);
+    const size_t exponent_pos = text.find_first_of("eE");
+    int exponent = 0;
+    if (exponent_pos != std::string_view::npos) {
+        auto suffix = text.substr(exponent_pos + 1);
+        if (!suffix.empty() && suffix.front() == '+') suffix.remove_prefix(1);
+        auto parsed = std::from_chars(suffix.data(), suffix.data() + suffix.size(), exponent);
+        if (parsed.ec != std::errc{} || parsed.ptr != suffix.data() + suffix.size() || exponent < -10000 || exponent > 10000)
+            return false;
+        text = text.substr(0, exponent_pos);
+    }
+    digits.clear();
+    decimal_point = -1;
+    for (char ch : text) {
+        if (ch == '.' && decimal_point < 0) decimal_point = digits.size();
+        else if (ch >= '0' && ch <= '9') digits += ch;
+        else return false;
+    }
+    if (digits.empty()) return false;
+    if (decimal_point < 0) decimal_point = digits.size();
+    decimal_point += exponent;
+    return true;
+}
+
 // Truncate decimal digits before converting back to the engine's floating
 // representation. Decimal values from remote columns retain their exact text.
 inline Value fn_pg_trunc(const Value* args, uint16_t count, Arena& arena) {
@@ -90,28 +117,10 @@ inline Value fn_pg_trunc(const Value* args, uint16_t count, Arena& arena) {
         if (converted.ec != std::errc{}) return value_null();
         text = {buffer, static_cast<size_t>(converted.ptr - buffer)};
     }
-    bool negative = !text.empty() && text.front() == '-';
-    if (negative || (!text.empty() && text.front() == '+')) text.remove_prefix(1);
-    const size_t exponent_pos = text.find_first_of("eE");
-    int exponent = 0;
-    if (exponent_pos != std::string_view::npos) {
-        auto suffix = text.substr(exponent_pos + 1);
-        if (!suffix.empty() && suffix.front() == '+') suffix.remove_prefix(1);
-        auto parsed = std::from_chars(suffix.data(), suffix.data() + suffix.size(), exponent);
-        if (parsed.ec != std::errc{} || parsed.ptr != suffix.data() + suffix.size() || exponent < -10000 || exponent > 10000)
-            return value_null();
-        text = text.substr(0, exponent_pos);
-    }
+    bool negative;
     std::string digits;
-    int64_t decimal_point = -1;
-    for (char ch : text) {
-        if (ch == '.' && decimal_point < 0) decimal_point = digits.size();
-        else if (ch >= '0' && ch <= '9') digits += ch;
-        else return value_null();
-    }
-    if (digits.empty()) return value_null();
-    if (decimal_point < 0) decimal_point = digits.size();
-    decimal_point += exponent;
+    int64_t decimal_point;
+    if (!decimal_parts(text, negative, digits, decimal_point)) return value_null();
     const int64_t keep = decimal_point + args[1].int_val;
     if (keep <= 0) { digits = "0"; decimal_point = 1; }
     else if (keep < static_cast<int64_t>(digits.size())) digits.resize(static_cast<size_t>(keep));
@@ -363,11 +372,47 @@ inline Value fn_array_ndims(const Value* args, uint16_t, Arena&) {
     if (!array_shape(args[0], shape) || std::find(shape.begin(), shape.end(), 0) != shape.end()) return value_null();
     return value_int(shape.size());
 }
+// Integers and NUMERIC values must be compared exactly, including values
+// beyond the 53-bit precision of a double. Normalize scale and leading zeroes.
+inline bool canonical_exact_number(const Value& value, bool& negative, std::string& digits, int64_t& point) {
+    char buffer[32];
+    std::string_view text;
+    if (value.tag == Value::TAG_DECIMAL) text = text_view(value);
+    else {
+        std::to_chars_result result;
+        if (value.tag == Value::TAG_INT64) result = std::to_chars(buffer, buffer + sizeof(buffer), value.int_val);
+        else if (value.tag == Value::TAG_UINT64) result = std::to_chars(buffer, buffer + sizeof(buffer), value.uint_val);
+        else return false;
+        if (result.ec != std::errc{}) return false;
+        text = {buffer, static_cast<size_t>(result.ptr - buffer)};
+    }
+    if (!decimal_parts(text, negative, digits, point)) return false;
+    const size_t first = digits.find_first_not_of('0');
+    if (first == std::string::npos) {
+        digits = "0";
+        negative = false;
+        point = 1;
+    } else {
+        point -= static_cast<int64_t>(first);
+        digits.erase(0, first);
+        digits.resize(digits.find_last_not_of('0') + 1);
+    }
+    return true;
+}
+inline bool same_exact_number(const Value& a, const Value& b) {
+    bool a_negative, b_negative;
+    std::string a_digits, b_digits;
+    int64_t a_point, b_point;
+    return canonical_exact_number(a, a_negative, a_digits, a_point) &&
+        canonical_exact_number(b, b_negative, b_digits, b_point) &&
+        a_negative == b_negative && a_point == b_point && a_digits == b_digits;
+}
 inline bool same_array_element(const Value& a, const Value& b) {
     if (a.tag != b.tag) {
         if (!a.is_numeric() || !b.is_numeric() || a.tag == Value::TAG_BOOL || b.tag == Value::TAG_BOOL) return false;
         if (a.tag == Value::TAG_INT64 && b.tag == Value::TAG_UINT64) return a.int_val >= 0 && static_cast<uint64_t>(a.int_val) == b.uint_val;
         if (b.tag == Value::TAG_INT64 && a.tag == Value::TAG_UINT64) return b.int_val >= 0 && static_cast<uint64_t>(b.int_val) == a.uint_val;
+        if (a.tag != Value::TAG_DOUBLE && b.tag != Value::TAG_DOUBLE) return same_exact_number(a, b);
         const double lhs = a.to_double(), rhs = b.to_double();
         return lhs == rhs || (std::isnan(lhs) && std::isnan(rhs));
     }
@@ -382,7 +427,7 @@ inline bool same_array_element(const Value& a, const Value& b) {
         case Value::TAG_TIME: return a.time_val == b.time_val;
         case Value::TAG_DATETIME: return a.datetime_val == b.datetime_val;
         case Value::TAG_TIMESTAMP: return a.timestamp_val == b.timestamp_val;
-        case Value::TAG_DECIMAL: return a.to_double() == b.to_double();
+        case Value::TAG_DECIMAL: return same_exact_number(a, b);
         default: return false;
     }
 }

@@ -203,22 +203,19 @@ inline Value fn_mysql_time_to_sec(const Value* args, uint16_t, Arena&) {
         if (!read_digits(3, hour) || pos == input.size() || input[pos++] != ':' ||
             !read_digits(2, minute) || pos == input.size() || input[pos++] != ':' ||
             !read_digits(2, second) || hour > 838 || minute > 59 || second > 59) return value_null();
-        double fraction = 0;
         if (pos < input.size()) {
             if (input[pos++] != '.') return value_null();
-            size_t start = pos;
             unsigned micros;
             if (!read_digits(6, micros)) return value_null();
-            fraction = micros / std::pow(10.0, pos - start);
         }
         if (pos != input.size()) return value_null();
-        double result = hour * 3600 + minute * 60 + second + fraction;
-        return value_double(input[0] == '-' ? -result : result);
+        const int64_t result = hour * 3600 + minute * 60 + second;
+        return value_int(input[0] == '-' ? -result : result);
     }
-    if (args[0].tag == Value::TAG_TIME) return value_double(args[0].time_val / 1000000.0);
+    if (args[0].tag == Value::TAG_TIME) return value_int(args[0].time_val / 1000000);
     if (args[0].tag == Value::TAG_DATETIME || args[0].tag == Value::TAG_TIMESTAMP) {
         CalendarParts p; extract_calendar(args[0].tag == Value::TAG_DATETIME ? args[0].datetime_val : args[0].timestamp_val, p);
-        return value_double(p.hour * 3600 + p.minute * 60 + p.second + p.micros / 1000000.0);
+        return value_int(p.hour * 3600 + p.minute * 60 + p.second);
     }
     return value_null();
 }

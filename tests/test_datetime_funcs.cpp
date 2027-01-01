@@ -9,6 +9,7 @@
 
 #include "sql_engine/function_registry.h"
 #include "sql_engine/datetime_parse.h"
+#include "sql_engine/functions/datetime.h"
 #include "sql_engine/value.h"
 #include "sql_parser/arena.h"
 #include "gtest/gtest.h"
@@ -243,4 +244,18 @@ TEST_F(DatetimeFuncsTest, DateDiffNullPropagates) {
     Value d = value_date(0);
     EXPECT_TRUE(call(registry, "DATEDIFF", {value_null(), d}, arena).is_null());
     EXPECT_TRUE(call(registry, "DATEDIFF", {d, value_null()}, arena).is_null());
+}
+
+TEST(DatetimePrecision, EndOfDayRounding) {
+    constexpr int64_t day = 86400000000LL;
+    Value precision = value_int(0);
+    auto pg = functions::current_time_at<Dialect::PostgreSQL>(day - 400000, &precision, 1);
+    ASSERT_EQ(pg.tag, Value::TAG_TIME);
+    EXPECT_EQ(pg.time_val, day);
+    pg = functions::current_time_at<Dialect::PostgreSQL>(day - 600000, &precision, 1);
+    ASSERT_EQ(pg.tag, Value::TAG_TIME);
+    EXPECT_EQ(pg.time_val, day - 1000000);
+    auto mysql = functions::current_time_at<Dialect::MySQL>(day - 400000, &precision, 1);
+    ASSERT_EQ(mysql.tag, Value::TAG_TIME);
+    EXPECT_EQ(mysql.time_val, day - 1000000);
 }

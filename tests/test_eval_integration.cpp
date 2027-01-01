@@ -442,9 +442,15 @@ TEST_F(EvalIntegrationTest, MoreMySQLBuiltins) {
     EXPECT_EQ(eval_select_mysql("SELECT MAKEDATE(2024,60)").date_val, datetime_parse::days_since_epoch(2024,2,29));
     EXPECT_EQ(eval_select_mysql("SELECT LAST_DAY('2024-02-01')").date_val, datetime_parse::days_since_epoch(2024,2,29));
     EXPECT_TRUE(eval_select_mysql("SELECT LAST_DAY('2024-02-31')").is_null());
-    EXPECT_DOUBLE_EQ(eval_select_mysql("SELECT TIME_TO_SEC(SEC_TO_TIME(1234.5))").double_val, 1234.5);
-    EXPECT_DOUBLE_EQ(eval_select_mysql("SELECT TIME_TO_SEC(MAKETIME(-1,2,3.5))").double_val, -3723.5);
-    EXPECT_DOUBLE_EQ(eval_select_mysql("SELECT TIME_TO_SEC('-01:02:03.5')").double_val, -3723.5);
+    for (const auto& test : std::vector<std::pair<const char*, int64_t>>{
+             {"SELECT TIME_TO_SEC(SEC_TO_TIME(1234.5))", 1234},
+             {"SELECT TIME_TO_SEC(MAKETIME(-1,2,3.5))", -3723},
+             {"SELECT TIME_TO_SEC('-01:02:03.5')", -3723},
+             {"SELECT TIME_TO_SEC('01:02:03.5')", 3723}}) {
+        const auto value = eval_select_mysql(test.first);
+        ASSERT_EQ(value.tag, Value::TAG_INT64) << test.first;
+        EXPECT_EQ(value.int_val, test.second);
+    }
     EXPECT_TRUE(eval_select_mysql("SELECT TIME_TO_SEC('12:00:00x')").is_null());
     EXPECT_EQ(str(eval_select_mysql("SELECT TO_BASE64('abc')")), "YWJj");
     EXPECT_EQ(str(eval_select_mysql("SELECT HEX(FROM_BASE64('YWJj'))")), "616263");
@@ -550,4 +556,38 @@ TEST_F(EvalIntegrationTest, ReviewCorrections) {
         ASSERT_FALSE(mysql_encoded.empty());
         EXPECT_EQ(pg_encoded, mysql_encoded + (length % 57 == 0 ? "\n" : ""));
     }
+}
+
+TEST_F(EvalIntegrationTest, ExactNumericArrayEquality) {
+    const auto* position = pg_funcs.lookup("ARRAY_POSITION", 14);
+    const auto* remove = pg_funcs.lookup("ARRAY_REMOVE", 12);
+    ASSERT_NE(position, nullptr);
+    ASSERT_NE(remove, nullptr);
+    auto decimal = [](const char* text) { return value_decimal({text, static_cast<uint32_t>(strlen(text))}); };
+    Value element = value_int(9007199254740993LL);
+    CompoundValueData data{1, &element, nullptr};
+    Value array{};
+    array.tag = Value::TAG_ARRAY;
+    array.compound_val = &data;
+    Value args[] = {array, decimal("9007199254740992")};
+    EXPECT_TRUE(position->impl(args, 2, pg_parser.arena()).is_null());
+    auto result = remove->impl(args, 2, pg_parser.arena());
+    ASSERT_EQ(result.tag, Value::TAG_ARRAY);
+    EXPECT_EQ(result.compound_val->count, 1u);
+    element = decimal("9007199254740993.00");
+    EXPECT_TRUE(position->impl(args, 2, pg_parser.arena()).is_null());
+    args[1] = decimal("9007199254740993");
+    result = position->impl(args, 2, pg_parser.arena());
+    ASSERT_EQ(result.tag, Value::TAG_INT64);
+    EXPECT_EQ(result.int_val, 1);
+    element = value_int(1);
+    args[1] = decimal("+0.00100e3");
+    result = position->impl(args, 2, pg_parser.arena());
+    ASSERT_EQ(result.tag, Value::TAG_INT64);
+    EXPECT_EQ(result.int_val, 1);
+    element = value_uint(UINT64_MAX);
+    args[1] = decimal("18446744073709551614");
+    EXPECT_TRUE(position->impl(args, 2, pg_parser.arena()).is_null());
+    args[1] = decimal("18446744073709551615.0");
+    EXPECT_EQ(position->impl(args, 2, pg_parser.arena()).tag, Value::TAG_INT64);
 }

@@ -141,17 +141,21 @@ inline Value fn_current_date(const Value* /*args*/, uint16_t /*arg_count*/, Aren
     return value_date(days);
 }
 
-// CURRENT_TIME() -- current wall clock time as microseconds since midnight.
+// CURRENT_TIME rounds the extracted time of day. PostgreSQL permits the
+// result 24:00:00 at the upper boundary, without wrapping into tomorrow.
+template <Dialect D>
+inline Value current_time_at(int64_t us, const Value* args, uint16_t arg_count) {
+    constexpr int64_t us_per_day = 86400LL * 1000000LL;
+    int64_t us_in_day = us % us_per_day;
+    if (us_in_day < 0) us_in_day += us_per_day;
+    return apply_time_precision<D>(args, arg_count, us_in_day) ? value_time(us_in_day) : value_null();
+}
+
 template <Dialect D>
 inline Value fn_current_time(const Value* args, uint16_t arg_count, Arena&) {
     auto now = std::chrono::system_clock::now();
-    int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(
-                     now.time_since_epoch()).count();
-    const int64_t us_per_day = 86400LL * 1000000LL;
-    if (!apply_time_precision<D>(args, arg_count, us)) return value_null();
-    int64_t us_in_day = us % us_per_day;
-    if (us_in_day < 0) us_in_day += us_per_day;
-    return value_time(us_in_day);
+    const int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count();
+    return current_time_at<D>(us, args, arg_count);
 }
 
 // ----- Component extractors ---------------------------------------------
