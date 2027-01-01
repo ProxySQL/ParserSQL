@@ -100,6 +100,38 @@ TEST(SqlTools, SplitCompoundAndTransactionDistinction) {
     EXPECT_EQ(transaction.size(), 3u);
     EXPECT_EQ(split_sql("BEGIN DEFERRABLE; SELECT 1; COMMIT;").size(), 3u);
     EXPECT_EQ(split_sql("BEGIN NOT DEFERRABLE; SELECT 1; COMMIT;").size(), 3u);
+    for (const std::string start : {"BEGIN TRAN", "BEGIN DEFERRED", "BEGIN IMMEDIATE",
+                                   "BEGIN EXCLUSIVE TRANSACTION", "BEGIN DISTRIBUTED TRAN"}) {
+        const std::string source = start + "; SELECT 1; COMMIT; SELECT 2;";
+        const auto batch = split_sql(source);
+        ASSERT_EQ(batch.size(), 4u) << start;
+        EXPECT_EQ(text(batch[0].source), start + ";");
+        EXPECT_FALSE(batch[0].lexical_error);
+    }
+    EXPECT_EQ(split_sql("BEGIN NOT /* comment */ DEFERRABLE; SELECT 1; COMMIT;").size(), 3u);
+    const auto not_atomic = split_sql("BEGIN NOT ATOMIC SELECT 1; SELECT 2; END; SELECT 3;");
+    ASSERT_EQ(not_atomic.size(), 2u);
+    EXPECT_FALSE(not_atomic[0].lexical_error);
+    for (const std::string suffix : {"UPDATE", "SHARE", "NO KEY UPDATE", "KEY SHARE", "XML", "JSON"}) {
+        const std::string source = "CREATE PROCEDURE p() BEGIN SELECT CASE a WHEN 1 THEN 2 END FOR " +
+                                   suffix + "; END; SELECT 3;";
+        const auto batch = split_sql(source);
+        ASSERT_EQ(batch.size(), 2u) << suffix;
+        EXPECT_FALSE(batch[0].lexical_error);
+        EXPECT_EQ(text(batch[1].source), "SELECT 3;");
+    }
+    SqlSplitOptions pg;
+    pg.lexer.dialect = SqlDialect::PostgreSQL;
+    for (const std::string routine : {"CREATE FUNCTION f() RETURNS int LANGUAGE SQL",
+                                      "CREATE OR REPLACE PROCEDURE p() LANGUAGE SQL"}) {
+        const std::string source = routine + " BEGIN ATOMIC SELECT 1; SELECT 2; END; SELECT 3;";
+        const auto batch = split_sql(source, pg);
+        ASSERT_EQ(batch.size(), 2u);
+        EXPECT_FALSE(batch[0].lexical_error);
+        EXPECT_EQ(text(batch[1].source), "SELECT 3;");
+    }
+    EXPECT_EQ(split_sql("BEGIN; SELECT 1; COMMIT;", pg).size(), 3u);
+    EXPECT_EQ(split_sql("CREATE TABLE t (begin int, atomic int); SELECT 1;", pg).size(), 2u);
     SqlSplitOptions mysql;
     mysql.lexer.dialect = SqlDialect::MySQL;
     const auto routine = split_sql("CREATE PROCEDURE p() BEGIN DECLARE a INT; SET a=1; END; SELECT 2;", mysql);
@@ -139,6 +171,19 @@ TEST(SqlTools, FormatCaseCommentsAndLayout) {
     EXPECT_EQ(format_sql("select a/*x*/b, '/*keep*/' /*gone*/from t /*+ keep */", options),
               "SELECT a b, '/*keep*/' FROM t /*+ keep */");
     EXPECT_EQ(format_sql("select /*!80000 1 */ /*gone*/2", options), "SELECT /*!80000 1 */ 2");
+    EXPECT_EQ(format_sql("select go from t", options), "SELECT go FROM t");
+    EXPECT_EQ(format_sql("select * from data join user on 1", options), "SELECT * FROM data JOIN user ON 1");
+    EXPECT_EQ(format_sql("select * from names", options), "SELECT * FROM names");
+    EXPECT_EQ(format_sql("select x from t.select", options), "SELECT x FROM t.select");
+    EXPECT_EQ(format_sql("select x from t./* comment */select", options), "SELECT x FROM t. select");
+    EXPECT_EQ(format_sql("select delimiter from t", options), "SELECT delimiter FROM t");
+    options.strip_comments = false;
+    options.strip_whitespace = true;
+    EXPECT_EQ(format_sql("SELECT 1--\n", options), "SELECT 1--\n");
+    EXPECT_EQ(format_sql("SELECT 1-- x\n", options), "SELECT 1-- x");
+    options.lexer.dialect = SqlDialect::Generic;
+    EXPECT_EQ(format_sql("select go from t", options), "SELECT go FROM t");
+    EXPECT_EQ(format_sql("select 1;\nGO 2\nselect 3;", options), "select 1;\nGO 2\nselect 3;");
     options.lexer.dialect = SqlDialect::PostgreSQL;
     options.strip_comments = false;
     options.strip_whitespace = true;

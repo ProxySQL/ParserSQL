@@ -1,6 +1,7 @@
 #include "sql_parser/sql_tools.h"
 #include "sql_parser/tokenizer.h"
 #include "sql_parser/mysql_procedure_parser.h"
+#include "sql_parser/mysql_identifier.h"
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -30,14 +31,41 @@ bool keyword(const Token& token) {
     return token.type >= TokenType::TK_SELECT && token.type <= TokenType::TK_RECURSIVE;
 }
 
-bool delimiter_word(const Token& token) {
-    return token.source.ptr == token.text.ptr && token.source.equals_ci("DELIMITER", 9);
-}
-
 bool keyword_is(const Token& token, const char* text) {
     return token.source.ptr == token.text.ptr &&
         token.source.equals_ci(text, static_cast<uint32_t>(std::strlen(text)));
 }
+
+size_t next_significant(const std::vector<Token>& tokens, size_t i) {
+    while (++i < tokens.size() && trivia(tokens[i])) {}
+    return i;
+}
+
+// Reuse cached line bounds for directive checks, even on very long lines.
+struct DirectiveLine {
+    size_t end = 0;
+    size_t first = 0;
+
+    bool at_start(std::string_view sql, size_t offset) {
+        if (offset >= end) {
+            const size_t prior = offset ? sql.rfind('\n', offset - 1) : std::string_view::npos;
+            first = prior == std::string_view::npos ? 0 : prior + 1;
+            const size_t next = sql.find('\n', offset);
+            end = next == std::string_view::npos ? sql.size() : next;
+            while (first < end && whitespace(sql[first])) ++first;
+        }
+        return offset == first;
+    }
+
+    bool go(std::string_view sql, const Token& token) {
+        if (!keyword_is(token, "GO") || !at_start(sql, token.offset)) return false;
+        size_t tail = static_cast<size_t>(token.offset) + token.source.len;
+        while (tail < end && whitespace(sql[tail])) ++tail;
+        while (tail < end && sql[tail] >= '0' && sql[tail] <= '9') ++tail;
+        while (tail < end && whitespace(sql[tail])) ++tail;
+        return tail == end || sql.substr(tail, 2) == "--";
+    }
+};
 
 template <Dialect D>
 void configure(Tokenizer<D>& tokenizer, const SqlLexOptions& options) {
@@ -95,10 +123,23 @@ size_t mysql_routine_end(std::string_view sql, size_t start, const SqlLexOptions
 // Lexical fallback for compound routines and generic BEGIN blocks. CASE
 // expressions and END IF/LOOP/CASE must not end the enclosing BEGIN block.
 // Track only constructs needed for framing, without building a procedural AST.
-size_t compound_end(const std::vector<Token>& tokens, size_t begin, bool generic) {
+size_t compound_end(const std::vector<Token>& tokens, size_t begin, SqlDialect dialect) {
     const Token& first = tokens[begin];
+    const bool generic = dialect == SqlDialect::Generic;
+    const bool pg = dialect == SqlDialect::PostgreSQL;
     bool routine = false;
     size_t body = begin;
+    if (pg) {
+        if (first.type != TokenType::TK_CREATE) return first.offset;
+        body = next_significant(tokens, begin);
+        if (body < tokens.size() && tokens[body].type == TokenType::TK_OR) {
+            body = next_significant(tokens, body);
+            if (body == tokens.size() || !keyword_is(tokens[body], "REPLACE")) return first.offset;
+            body = next_significant(tokens, body);
+        }
+        if (body == tokens.size() || (tokens[body].type != TokenType::TK_PROCEDURE &&
+            !keyword_is(tokens[body], "FUNCTION"))) return first.offset;
+    }
     if (first.type == TokenType::TK_CREATE || (generic && first.type == TokenType::TK_WITH)) {
         for (; body < tokens.size(); ++body) {
             const auto& token = tokens[body];
@@ -110,29 +151,49 @@ size_t compound_end(const std::vector<Token>& tokens, size_t begin, bool generic
             }
             if (token.type == TokenType::TK_PROCEDURE || keyword_is(token, "FUNCTION") ||
                 keyword_is(token, "TRIGGER") || keyword_is(token, "EVENT") || keyword_is(token, "TASK")) routine = true;
-            if (token.type == TokenType::TK_BEGIN && routine) break;
+            if (token.type == TokenType::TK_BEGIN && routine) {
+                const size_t next = next_significant(tokens, body);
+                if (!pg || (next < tokens.size() && keyword_is(tokens[next], "ATOMIC"))) break;
+            }
         }
     } else if (generic && first.type == TokenType::TK_BEGIN) {
-        size_t next = begin + 1;
-        while (next < tokens.size() && trivia(tokens[next])) ++next;
+        const size_t next = next_significant(tokens, begin);
         if (next == tokens.size() || tokens[next].type == TokenType::TK_SEMICOLON ||
             tokens[next].type == TokenType::TK_TRANSACTION || keyword_is(tokens[next], "WORK") ||
             tokens[next].type == TokenType::TK_READ || tokens[next].type == TokenType::TK_ISOLATION ||
-            keyword_is(tokens[next], "DEFERRABLE") || tokens[next].type == TokenType::TK_NOT)
+            keyword_is(tokens[next], "DEFERRABLE") || keyword_is(tokens[next], "TRAN") ||
+            keyword_is(tokens[next], "DEFERRED") || keyword_is(tokens[next], "IMMEDIATE") ||
+            keyword_is(tokens[next], "EXCLUSIVE") || keyword_is(tokens[next], "DISTRIBUTED"))
             return first.offset;
+        if (tokens[next].type == TokenType::TK_NOT) {
+            const size_t after_not = next_significant(tokens, next);
+            if (after_not < tokens.size() && keyword_is(tokens[after_not], "DEFERRABLE")) return first.offset;
+        }
     } else return first.offset;
     if (body == tokens.size() || tokens[body].type != TokenType::TK_BEGIN) return first.offset;
     std::vector<TokenType> blocks{TokenType::TK_BEGIN};
     for (size_t i = body + 1; i < tokens.size(); ++i) {
         const auto& token = tokens[i];
-        if (token.type == TokenType::TK_BEGIN || token.type == TokenType::TK_CASE) blocks.push_back(token.type);
+        if (token.type == TokenType::TK_CASE) blocks.push_back(token.type);
+        else if (token.type == TokenType::TK_BEGIN) {
+            const size_t next = next_significant(tokens, i);
+            if (!pg || (next < tokens.size() && keyword_is(tokens[next], "ATOMIC"))) blocks.push_back(token.type);
+        }
         else if (token.type == TokenType::TK_END) {
-            size_t next = i + 1;
-            while (next < tokens.size() && trivia(tokens[next])) ++next;
+            const size_t next = next_significant(tokens, i);
             const bool end_case = next < tokens.size() && tokens[next].type == TokenType::TK_CASE;
-            const bool end_control = next < tokens.size() && (tokens[next].type == TokenType::TK_IF ||
+            bool end_control = next < tokens.size() && (tokens[next].type == TokenType::TK_IF ||
                 tokens[next].type == TokenType::TK_FOR || keyword_is(tokens[next], "LOOP") ||
                 keyword_is(tokens[next], "WHILE") || keyword_is(tokens[next], "REPEAT"));
+            if (blocks.back() == TokenType::TK_CASE && next < tokens.size() && tokens[next].type == TokenType::TK_FOR) {
+                const size_t after_for = next_significant(tokens, next);
+                if (after_for < tokens.size()) {
+                    const Token& following = tokens[after_for];
+                    if (following.type == TokenType::TK_UPDATE || following.type == TokenType::TK_SHARE ||
+                        following.type == TokenType::TK_KEY || keyword_is(following, "NO") ||
+                        keyword_is(following, "XML") || keyword_is(following, "JSON")) end_control = false;
+                }
+            }
             if (end_case) {
                 if (blocks.back() == TokenType::TK_CASE) blocks.pop_back();
                 i = next;
@@ -208,46 +269,27 @@ std::vector<StatementSpan> split_sql(std::string_view sql, const SqlSplitOptions
     std::vector<StatementSpan> result;
     size_t start = 0, routine_end = 0, depth = 0;
     bool content = false, framing_started = false, lexical_error = false;
-    size_t line_begin = 0, line_end = 0, line_first = 0;
+    DirectiveLine line;
     for (size_t i = 0; i < tokens.size(); ++i) {
         const auto& token = tokens[i];
         const auto type = token.type;
         if (options.lexer.dialect == SqlDialect::Generic && depth == 0 && token.offset >= routine_end &&
-            keyword_is(token, "GO")) {
+            line.go(sql, token)) {
             const size_t offset = token.offset;
-            // GO is a batch separator only when it is alone on a line,
-            // optionally followed by a repeat count and a line comment.
-            if (offset >= line_end) {
-                const size_t prior_newline = offset ? sql.rfind('\n', offset - 1) : std::string_view::npos;
-                line_begin = prior_newline == std::string_view::npos ? 0 : prior_newline + 1;
-                const size_t next_newline = sql.find('\n', offset);
-                line_end = next_newline == std::string_view::npos ? sql.size() : next_newline;
-                line_first = line_begin;
-                while (line_first < line_end && whitespace(sql[line_first])) ++line_first;
-            }
-            const size_t end = line_end;
-            size_t tail = offset + token.source.len;
-            if (offset == line_first) {
-                while (tail < end && whitespace(sql[tail])) ++tail;
-                while (tail < end && sql[tail] >= '0' && sql[tail] <= '9') ++tail;
-                while (tail < end && whitespace(sql[tail])) ++tail;
-            }
-            if (offset == line_first && (tail == end || sql.substr(tail, 2) == "--")) {
-                append_span(result, sql, start, offset, false, lexical_error, content, options);
-                append_span(result, sql, offset, end, false, false, true, options);
-                result.back().client_command = true;
-                while (i + 1 < tokens.size() && tokens[i + 1].offset < end) ++i;
-                start = end;
-                content = framing_started = lexical_error = false;
-                continue;
-            }
+            const size_t end = line.end;
+            append_span(result, sql, start, offset, false, lexical_error, content, options);
+            append_span(result, sql, offset, end, false, false, true, options);
+            result.back().client_command = true;
+            while (i + 1 < tokens.size() && tokens[i + 1].offset < end) ++i;
+            start = end;
+            content = framing_started = lexical_error = false;
+            continue;
         }
         if (!framing_started && !trivia(token) && type != TokenType::TK_SEMICOLON &&
             type != TokenType::TK_MYSQL_OPTIMIZER_HINT) {
             if (options.lexer.dialect == SqlDialect::MySQL && type == TokenType::TK_CREATE)
                 routine_end = mysql_routine_end(sql, token.offset, options.lexer);
-            if (options.lexer.dialect != SqlDialect::PostgreSQL && routine_end <= token.offset)
-                routine_end = compound_end(tokens, i, options.lexer.dialect == SqlDialect::Generic);
+            if (routine_end <= token.offset) routine_end = compound_end(tokens, i, options.lexer.dialect);
             content = framing_started = true;
         }
         if (semantic_comment(token)) content = true;
@@ -275,13 +317,18 @@ std::string format_sql(std::string_view sql, const SqlFormatOptions& options) {
     const auto tokens = tokenize_sql(sql, options.lexer);
     // Client commands and malformed tokens can have dialect-specific meaning.
     // Preserve such input rather than rewriting boundaries that are uncertain.
-    if (std::any_of(tokens.begin(), tokens.end(), [](const Token& token) {
-        return token.type == TokenType::TK_ERROR || delimiter_word(token) || keyword_is(token, "GO");
-    })) return std::string(sql);
+    DirectiveLine line;
+    for (const auto& token : tokens) {
+        if (token.type == TokenType::TK_ERROR ||
+            (options.lexer.dialect == SqlDialect::Generic && line.go(sql, token)) ||
+            (options.lexer.dialect != SqlDialect::PostgreSQL && keyword_is(token, "DELIMITER") &&
+             line.at_start(sql, token.offset))) return std::string(sql);
+    }
     std::string out;
     out.reserve(sql.size());
     std::string pending;
     const Token* previous = nullptr;
+    const Token* previous_word = nullptr;
     unsigned depth = 0;
     bool removed_comment = false;
     bool removed_newline = false;
@@ -329,14 +376,22 @@ std::string format_sql(std::string_view sql, const SqlFormatOptions& options) {
         removed_comment = false;
         removed_newline = false;
         SqlCase casing = SqlCase::Preserve;
-        if ((!previous || previous->type != TokenType::TK_DOT) && keyword(token)) casing = options.keyword_case;
-        else if (token.type == TokenType::TK_IDENTIFIER && token.source.ptr == token.text.ptr)
-            casing = options.identifier_case;
+        const bool qualified = previous_word && previous_word->type == TokenType::TK_DOT;
+        if (keyword(token) && !qualified) {
+            // MySQL permits nonreserved keywords as case-sensitive table names.
+            // Leave ambiguous words alone when changing keyword case.
+            if (options.lexer.dialect == SqlDialect::PostgreSQL || !mysql_identifier_token(token))
+                casing = options.keyword_case;
+        } else if ((token.type == TokenType::TK_IDENTIFIER || (qualified && keyword(token))) &&
+                   token.source.ptr == token.text.ptr) casing = options.identifier_case;
         append_case(out, spelling(token), casing);
         if (token.type == TokenType::TK_LPAREN) ++depth;
         previous = &token;
+        if (!trivia(token) && token.type != TokenType::TK_MYSQL_OPTIMIZER_HINT) previous_word = &token;
     }
     if (!options.strip_whitespace) out.append(pending);
+    else if (options.lexer.dialect == SqlDialect::MySQL && previous && line_comment(*previous) &&
+             spelling(*previous) == "--" && !pending.empty()) out += pending.front();
     return out;
 }
 
