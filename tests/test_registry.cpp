@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cmath>
 #include "sql_engine/function_registry.h"
 #include "sql_engine/value.h"
 #include "sql_parser/arena.h"
@@ -156,4 +157,33 @@ TEST_F(RegistryTest, PgSQLAllP0FunctionsPresent) {
         EXPECT_NE(reg.lookup(name, static_cast<uint32_t>(std::strlen(name))), nullptr)
             << "Missing function: " << name;
     }
+}
+
+TEST_F(RegistryTest, ExpandedFunctionsExecute) {
+    FunctionRegistry<Dialect::MySQL> mysql;
+    FunctionRegistry<Dialect::PostgreSQL> pg;
+    mysql.register_builtins(); pg.register_builtins();
+    EXPECT_GE(mysql.size(), 109u);
+    EXPECT_GE(pg.size(), 122u);
+    auto* mysql_log = mysql.lookup("LOG", 3);
+    auto* pg_log = pg.lookup("LOG", 3);
+    ASSERT_NE(mysql_log, nullptr); ASSERT_NE(pg_log, nullptr);
+    Value ten[] = {value_int(10)};
+    EXPECT_NEAR(mysql_log->impl(ten, 1, arena).double_val, std::log(10.0), 1e-12);
+    EXPECT_DOUBLE_EQ(pg_log->impl(ten, 1, arena).double_val, 1.0);
+    Value invalid_base[] = {value_int(0), value_int(10)};
+    EXPECT_TRUE(mysql_log->impl(invalid_base, 2, arena).is_null());
+    EXPECT_TRUE(pg_log->impl(invalid_base, 2, arena).is_null());
+    auto* hex = mysql.lookup("HEX", 3); ASSERT_NE(hex, nullptr);
+    Value input[] = {value_string({"abc", 3})};
+    Value result = hex->impl(input, 1, arena);
+    ASSERT_TRUE(result.is_string());
+    EXPECT_EQ(std::string(result.str_val.ptr, result.str_val.len), "616263");
+    auto* split = pg.lookup("SPLIT_PART", 10); ASSERT_NE(split, nullptr);
+    Value parts[] = {value_string({"a,b,c", 5}), value_string({",", 1}), value_int(-2)};
+    result = split->impl(parts, 3, arena);
+    ASSERT_TRUE(result.is_string());
+    EXPECT_EQ(std::string(result.str_val.ptr, result.str_val.len), "b");
+    EXPECT_EQ(pg.lookup("HEX", 3), nullptr);
+    EXPECT_EQ(mysql.lookup("SPLIT_PART", 10), nullptr);
 }

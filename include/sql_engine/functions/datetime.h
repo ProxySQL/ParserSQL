@@ -29,6 +29,7 @@ namespace sql_engine {
 namespace functions {
 
 using sql_parser::Arena;
+using sql_parser::Dialect;
 
 // ----- Helpers -----------------------------------------------------------
 
@@ -106,11 +107,28 @@ inline bool extract_calendar(int64_t us_since_epoch, CalendarParts& out) {
 // ----- Current time functions -------------------------------------------
 
 // NOW() / CURRENT_TIMESTAMP() -- current datetime in microseconds since epoch.
-inline Value fn_now(const Value* /*args*/, uint16_t /*arg_count*/, Arena& /*arena*/) {
+template <Dialect D>
+inline bool apply_time_precision(const Value* args, uint16_t count, int64_t& us) {
+    if (!count) return true;
+    if (count != 1 || args[0].tag != Value::TAG_INT64) return false;
+    int64_t precision = args[0].int_val;
+    if (precision < 0) return false;
+    if constexpr (D == Dialect::PostgreSQL) {
+        if (precision > 6) precision = 6;
+    } else if (precision > 6) return false;
+    constexpr int64_t units[] = {1000000, 100000, 10000, 1000, 100, 10, 1};
+    const int64_t unit = units[precision];
+    if constexpr (D == Dialect::PostgreSQL) us = (us + unit / 2) / unit * unit;
+    else us = us / unit * unit;
+    return true;
+}
+
+template <Dialect D>
+inline Value fn_now(const Value* args, uint16_t arg_count, Arena&) {
     auto now = std::chrono::system_clock::now();
     int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(
                      now.time_since_epoch()).count();
-    return value_datetime(us);
+    return apply_time_precision<D>(args, arg_count, us) ? value_datetime(us) : value_null();
 }
 
 // CURRENT_DATE() -- current calendar date, expressed as days since epoch.
@@ -123,15 +141,21 @@ inline Value fn_current_date(const Value* /*args*/, uint16_t /*arg_count*/, Aren
     return value_date(days);
 }
 
-// CURRENT_TIME() -- current wall clock time as microseconds since midnight.
-inline Value fn_current_time(const Value* /*args*/, uint16_t /*arg_count*/, Arena& /*arena*/) {
-    auto now = std::chrono::system_clock::now();
-    int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(
-                     now.time_since_epoch()).count();
-    const int64_t us_per_day = 86400LL * 1000000LL;
+// CURRENT_TIME rounds the extracted time of day. PostgreSQL permits the
+// result 24:00:00 at the upper boundary, without wrapping into tomorrow.
+template <Dialect D>
+inline Value current_time_at(int64_t us, const Value* args, uint16_t arg_count) {
+    constexpr int64_t us_per_day = 86400LL * 1000000LL;
     int64_t us_in_day = us % us_per_day;
     if (us_in_day < 0) us_in_day += us_per_day;
-    return value_time(us_in_day);
+    return apply_time_precision<D>(args, arg_count, us_in_day) ? value_time(us_in_day) : value_null();
+}
+
+template <Dialect D>
+inline Value fn_current_time(const Value* args, uint16_t arg_count, Arena&) {
+    auto now = std::chrono::system_clock::now();
+    const int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count();
+    return current_time_at<D>(us, args, arg_count);
 }
 
 // ----- Component extractors ---------------------------------------------

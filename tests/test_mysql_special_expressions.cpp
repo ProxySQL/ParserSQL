@@ -280,3 +280,30 @@ TEST(MySQLSpecialExpressions, BinaryOperatorBindsLikeUnaryMinus) {
     for (const char* sql : {"SELECT BINARY NOT 1", "SELECT BINARY :=1", "SELECT BINARY FROM accounts"})
         reject_special(sql);
 }
+
+TEST(MySQLSpecialExpressions, FunctionArgumentFormsAndIntervalsRoundTrip) {
+    for (const char* sql : {"SELECT TRIM(BOTH F() FROM G())",
+         "SELECT TRIM(LEADING FROM s)", "SELECT TRIM('x' FROM s)",
+         "SELECT POSITION(F() IN G())", "SELECT CHAR(65, F() USING utf8mb4)",
+         "SELECT DATE_ADD(d, INTERVAL (F() + 1) DAY)",
+         "SELECT d + INTERVAL F() DAY - INTERVAL 1 HOUR"}) check_special(sql);
+    check_special("SELECT TRIM(s)", nullptr, false);
+    check_special("SELECT CHAR(65, 66)", nullptr, false);
+    check_special("SELECT INTERVAL(5, 1, 10)", nullptr, false);
+    for (const char* sql : {"SELECT TRIM(s, t)", "SELECT TRIM(BOTH s)",
+         "SELECT TRIM(BOTH FROM s, t)", "SELECT POSITION(s IN)",
+         "SELECT CHAR(65 USING)", "SELECT DATE_ADD(d, INTERVAL 1 invalid_unit)"})
+        reject_special(sql);
+}
+
+TEST(MySQLSpecialExpressions, JsonValueAndReservedFunctionNames) {
+    for (const char* sql : {"SELECT JSON_VALUE(F(), '$.x')",
+         "SELECT JSON_VALUE(F(), '$.x' RETURNING DECIMAL(8,2) DEFAULT -1 ON EMPTY ERROR ON ERROR)",
+         "SELECT JSON_VALUE(d, '$.x' RETURNING CHAR(10) NULL ON ERROR)"}) check_special(sql);
+    check_special("SELECT INSERT('abc', 2, 1, 'x'), LEFT('abc', 2), RIGHT('abc', 2)", nullptr, false);
+    for (const char* sql : {"SELECT JSON_VALUE(d, p)", "SELECT JSON_VALUE(d, '$.x' RETURNING GEOMETRY)",
+         "SELECT JSON_VALUE(d, '$.x' ERROR ON ERROR NULL ON EMPTY)",
+         "SELECT JSON_VALUE(d, '$.x' DEFAULT F() ON EMPTY)",
+         "SELECT JSON_VALUE(d, '$.x' NULL ON EMPTY ERROR ON EMPTY)", "SELECT JSON_VALUE(d, '$.x' RETURNING)"})
+        reject_special(sql);
+}

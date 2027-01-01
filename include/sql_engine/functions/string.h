@@ -226,26 +226,36 @@ inline Value fn_reverse(const Value* args, uint16_t /*arg_count*/, Arena& arena)
     return value_string(StringRef{buf, len});
 }
 
-// LEFT(s, n)
-inline Value fn_left(const Value* args, uint16_t /*arg_count*/, Arena& /*arena*/) {
-    if (args[0].is_null() || args[1].is_null()) return value_null();
-    int64_t n = args[1].to_int64();
-    if (n <= 0) return value_string(StringRef{nullptr, 0});
-    uint32_t take = static_cast<uint32_t>(n);
-    if (take > args[0].str_val.len) take = args[0].str_val.len;
-    return value_string(StringRef{args[0].str_val.ptr, take});
+// LEFT/RIGHT operate on character counts. PostgreSQL also uses negative
+// counts to return all characters except the indicated opposite edge.
+inline Value edge_substring(const Value* args, bool from_right, bool negative_excludes) {
+    const bool binary = !negative_excludes && args[0].tag == Value::TAG_BYTES;
+    if ((!args[0].is_string() && !binary) || args[1].tag != Value::TAG_INT64) return value_null();
+    const StringRef input = args[0].str_val;
+    const int64_t requested = args[1].int_val;
+    if (binary) {
+        const uint32_t count = static_cast<uint32_t>(std::clamp<int64_t>(requested, 0, input.len));
+        if (!count) return value_bytes({nullptr, 0});
+        return value_bytes({from_right ? input.ptr + input.len - count : input.ptr, count});
+    }
+    if (!input.len || (!negative_excludes && requested <= 0)) return value_string({nullptr, 0});
+    const int64_t length = utf8_codepoint_count(input);
+    int64_t count = requested < 0 ? std::max<int64_t>(0, length + requested) : std::min(requested, length);
+    if (!count) return value_string({nullptr, 0});
+    if (count == length) return args[0];
+    int64_t skip = from_right ? length - count : count;
+    uint32_t offset = 0;
+    while (skip && offset < input.len) {
+        ++offset;
+        while (offset < input.len && (static_cast<unsigned char>(input.ptr[offset]) & 0xc0) == 0x80) ++offset;
+        --skip;
+    }
+    return from_right ? value_string({input.ptr + offset, input.len - offset}) : value_string({input.ptr, offset});
 }
-
-// RIGHT(s, n)
-inline Value fn_right(const Value* args, uint16_t /*arg_count*/, Arena& /*arena*/) {
-    if (args[0].is_null() || args[1].is_null()) return value_null();
-    int64_t n = args[1].to_int64();
-    if (n <= 0) return value_string(StringRef{nullptr, 0});
-    uint32_t take = static_cast<uint32_t>(n);
-    uint32_t len = args[0].str_val.len;
-    if (take > len) take = len;
-    return value_string(StringRef{args[0].str_val.ptr + len - take, take});
-}
+inline Value fn_left(const Value* args, uint16_t, Arena&) { return edge_substring(args, false, false); }
+inline Value fn_right(const Value* args, uint16_t, Arena&) { return edge_substring(args, true, false); }
+inline Value fn_pg_left(const Value* args, uint16_t, Arena&) { return edge_substring(args, false, true); }
+inline Value fn_pg_right(const Value* args, uint16_t, Arena&) { return edge_substring(args, true, true); }
 
 // LPAD(s, len, pad)
 inline Value fn_lpad(const Value* args, uint16_t /*arg_count*/, Arena& arena) {

@@ -18,7 +18,8 @@ TEST_DIR = $(PROJECT_ROOT)/tests
 
 # Library sources
 LIB_SRCS = $(SRC_DIR)/arena.cpp $(SRC_DIR)/parser.cpp $(SRC_DIR)/mysql_statement_shape.cpp \
-           $(SRC_DIR)/compatible_digest_mysql.cpp $(SRC_DIR)/compatible_digest_pgsql.cpp
+           $(SRC_DIR)/compatible_digest_mysql.cpp $(SRC_DIR)/compatible_digest_pgsql.cpp \
+           $(SRC_DIR)/function_analysis.cpp
 LIB_OBJS = $(LIB_SRCS:.cpp=.o)
 LIB_TARGET = $(PROJECT_ROOT)/libsqlparser.a
 
@@ -49,7 +50,7 @@ TEST_SRCS = $(TEST_DIR)/test_main.cpp \
             $(TEST_DIR)/test_mysql_statement_shape.cpp \
             $(TEST_DIR)/test_mysql_string_literal.cpp \
             $(TEST_DIR)/test_classifier.cpp \
-            $(TEST_DIR)/test_expression.cpp \
+            $(TEST_DIR)/test_expression.cpp $(TEST_DIR)/test_function_analysis.cpp \
             $(TEST_DIR)/test_set.cpp \
             $(TEST_DIR)/test_set_transaction.cpp \
             $(TEST_DIR)/test_user_variable.cpp \

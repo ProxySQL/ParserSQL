@@ -267,6 +267,20 @@ private:
             case NodeType::NODE_MYSQL_PARTITION_NAMES:
             case NodeType::NODE_MYSQL_ALTER_ACTIONS:
                 emit_list(node, ", "); break;
+            case NodeType::NODE_MYSQL_JSON_VALUE: {
+                sb_.append("JSON_VALUE(");
+                const auto* child = node->first_child;
+                emit_node(child); sb_.append(", ");
+                child = child ? child->next_sibling : nullptr;
+                emit_node(child);
+                for (child = child ? child->next_sibling : nullptr; child; child = child->next_sibling) {
+                    sb_.append(child->type == NodeType::NODE_TYPE_NAME ? " RETURNING " : " ");
+                    emit_node(child);
+                }
+                sb_.append_char(')'); break;
+            }
+            case NodeType::NODE_PG_COLLATION_FOR:
+                sb_.append("COLLATION FOR ("); emit_node(node->first_child); sb_.append_char(')'); break;
             case NodeType::NODE_MYSQL_JSON_TABLE: {
                 sb_.append("JSON_TABLE(");
                 const auto* c = node->first_child;
@@ -337,6 +351,10 @@ private:
                 sb_.append(node->flags & 1 ? " USING " : ", ");
                 emit_node(node->first_child ? node->first_child->next_sibling : nullptr);
                 sb_.append_char(')'); break;
+            case NodeType::NODE_MYSQL_CHAR_USING:
+                sb_.append("CHAR("); emit_list(node, ", "); sb_.append(" USING "); emit_value(node); sb_.append_char(')'); break;
+            case NodeType::NODE_MYSQL_INTERVAL:
+                sb_.append("INTERVAL "); emit_node(node->first_child); sb_.append_char(' '); emit_value(node); break;
             case NodeType::NODE_MYSQL_EXTRACT:
             case NodeType::NODE_MYSQL_SUBSTRING:
             case NodeType::NODE_MYSQL_MATCH: emit_mysql_special(node); break;
@@ -391,6 +409,7 @@ private:
             case NodeType::NODE_PG_VARIADIC_ARGUMENT:
                 sb_.append("VARIADIC "); emit_node(node->first_child); break;
             case NodeType::NODE_PG_ARRAY_SLICE:
+            case NodeType::NODE_MYSQL_POSITION:
             case NodeType::NODE_PG_POSITION:
             case NodeType::NODE_PG_OVERLAY:
             case NodeType::NODE_PG_JSON_PREDICATE:
@@ -444,6 +463,7 @@ private:
             case NodeType::NODE_PG_SUBSTRING:
             case NodeType::NODE_PG_TIME_ZONE:
             case NodeType::NODE_PG_INTERVAL:
+            case NodeType::NODE_MYSQL_TRIM:
             case NodeType::NODE_PG_TRIM:
             case NodeType::NODE_PG_ARRAY_QUERY:
             case NodeType::NODE_PG_QUANTIFIED_OPERAND:
@@ -503,7 +523,7 @@ private:
             sb_.append_char(']');
         } else if (node->type == NodeType::NODE_PG_JSON_PREDICATE) {
             emit_node(first); sb_.append_char(' '); emit_value(node);
-        } else if (node->type == NodeType::NODE_PG_POSITION) {
+        } else if (node->type == NodeType::NODE_PG_POSITION || node->type == NodeType::NODE_MYSQL_POSITION) {
             sb_.append("POSITION("); emit_node(first); sb_.append(" IN ");
             emit_node(first ? first->next_sibling : nullptr); sb_.append_char(')');
         } else {
@@ -557,7 +577,7 @@ private:
         } else if (node->type == NodeType::NODE_PG_ARRAY_QUERY) {
             sb_.append("ARRAY");
             emit_node(first);
-        } else if (node->type == NodeType::NODE_PG_TRIM) {
+        } else if (node->type == NodeType::NODE_PG_TRIM || node->type == NodeType::NODE_MYSQL_TRIM) {
             sb_.append("TRIM(");
             if (!node->value().empty()) { emit_value(node); sb_.append_char(' '); }
             if (node->flags & 2) {

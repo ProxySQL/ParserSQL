@@ -775,6 +775,7 @@ ParseResult Parser<D>::parse_call() {
     if (tokenizer_.peek().type == TokenType::TK_LPAREN) {
         tokenizer_.skip();
         ExpressionParser<D> expr_parser(tokenizer_, arena_);
+        if constexpr (D == Dialect::MySQL) expr_parser.set_subquery_callback(&parse_subquery_select<D>);
         if (tokenizer_.peek().type != TokenType::TK_RPAREN) {
             ChildList root_children(root);
             while (true) {
@@ -852,6 +853,7 @@ ParseResult Parser<D>::parse_do() {
     } else {
         // DO expr [, expr] ...: a comma must be followed by an expression.
         ExpressionParser<D> expr_parser(tokenizer_, arena_);
+        expr_parser.set_subquery_callback(&parse_subquery_select<D>);
         ChildList root_children(root);
         while (true) {
             AstNode* expr = expr_parser.parse();
@@ -1075,7 +1077,8 @@ ParseResult Parser<D>::parse_load_data() {
                tokenizer_.peek().type != TokenType::TK_EOF) {
             Token col = tokenizer_.next_token();
             if (col.type == TokenType::TK_COMMA) continue;
-            AstNode* column = make_node(arena_, NodeType::NODE_COLUMN_REF, col.text);
+            AstNode* column = make_node_from_token(arena_, NodeType::NODE_COLUMN_REF, col,
+                col.type == TokenType::TK_IDENTIFIER && col.source.ptr != col.text.ptr ? FLAG_IDENT_DELIMITED : 0);
             if (!column) return refused();
             root_children.add(column);
         }

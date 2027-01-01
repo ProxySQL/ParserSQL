@@ -5,6 +5,7 @@
 #include "sql_parser/arena.h"
 #include "sql_parser/tokenizer.h"
 #include "sql_parser/mysql_identifier.h"
+#include "sql_parser/mysql_charset.h"
 #include <limits>
 
 namespace sql_parser {
@@ -33,6 +34,60 @@ inline bool mysql_value_expression(const AstNode* root, bool allow_default = fal
         }
         return WalkStep::Into;
     });
+}
+
+// JSON search paths and default responses have a literal-only grammar.
+inline bool mysql_json_literal_word(const Token& token, std::string_view word) {
+    return token.source.ptr == token.text.ptr && token.text.equals_ci(word.data(), word.size());
+}
+inline bool mysql_json_base_literal(const Token& value) {
+    if (value.type != TokenType::TK_HEX_LITERAL && value.type != TokenType::TK_BIT_LITERAL) return false;
+    return !(value.source.len >= 2 && value.source.ptr[0] == '0' &&
+             (value.source.ptr[1] == 'X' || value.source.ptr[1] == 'B'));
+}
+
+inline AstNode* mysql_json_literal(Tokenizer<Dialect::MySQL>& tok, Arena& arena, bool defaults) {
+    const Token start = tok.peek();
+    Token last = start;
+    auto consume = [&]() { last = tok.next_token(); };
+    bool text = false;
+    if (start.type == TokenType::TK_STRING) { consume(); text = true; }
+    else if (mysql_json_literal_word(start, "N")) {
+        consume();
+        const Token value = tok.peek();
+        if (value.type != TokenType::TK_STRING || value.source.ptr[0] != '\'' ||
+            start.source.ptr + start.source.len != value.source.ptr) return nullptr;
+        consume(); text = true;
+    } else if (mysql_charset_introducer(start)) {
+        consume();
+        const Token value = tok.peek();
+        text = value.type == TokenType::TK_STRING;
+        if (!text && (!defaults || !mysql_json_base_literal(value))) return nullptr;
+        consume();
+    } else if (defaults) {
+        if (start.type == TokenType::TK_PLUS || start.type == TokenType::TK_MINUS) {
+            consume();
+            if (tok.peek().type != TokenType::TK_INTEGER && tok.peek().type != TokenType::TK_FLOAT)
+                return nullptr;
+            consume();
+        } else if (start.type == TokenType::TK_INTEGER || start.type == TokenType::TK_FLOAT ||
+                   mysql_json_literal_word(start, "TRUE") || mysql_json_literal_word(start, "FALSE") || mysql_json_base_literal(start)) {
+            consume();
+        } else if (mysql_json_literal_word(start, "DATE") || mysql_json_literal_word(start, "TIME") ||
+                   mysql_json_literal_word(start, "TIMESTAMP")) {
+            consume();
+            if (tok.peek().type != TokenType::TK_STRING) return nullptr;
+            consume();
+        } else return nullptr;
+    } else return nullptr;
+    if (text) while (tok.peek().type == TokenType::TK_STRING) consume();
+    if (tok.has_error()) return nullptr;
+    StringRef source{start.source.ptr,
+        static_cast<uint32_t>(last.source.ptr + last.source.len - start.source.ptr)};
+    auto* node = make_node(arena, NodeType::NODE_MYSQL_JSON_TABLE_LITERAL, source);
+    if (!node) return nullptr;
+    node->set_source(source);
+    return node;
 }
 
 inline AstNode* mysql_limit_value(Tokenizer<Dialect::MySQL>& tok, Arena& arena) {
