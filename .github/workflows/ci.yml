@@ -79,6 +79,35 @@ jobs:
           name: arm64-digest-corpus-results
           path: /tmp/digest-benchmark-results/
 
+      - name: Profile digest generation on Apple Silicon
+        shell: bash
+        run: |
+          mkdir -p /tmp/digest-profiles
+          sources=(bench/bench_compatible_digest.cpp src/sql_parser/compatible_digest_mysql.cpp src/sql_parser/compatible_digest_pgsql.cpp)
+          c++ -std=c++17 -O3 -g -Iinclude "${sources[@]}" -o /tmp/profile-neon
+          c++ -std=c++17 -O3 -g -Iinclude -U__ARM_NEON "${sources[@]}" -o /tmp/profile-scalar
+          # Sample a warmed, single-threaded workload, separately from the throughput test.
+          for dialect in mysql pgsql; do
+            for variant in neon scalar; do
+              for mode in lowercase original; do
+                name="$variant-$dialect-$mode"
+                "/tmp/profile-$variant" profile "$dialect" "/tmp/digest-corpus/$dialect.hex" "$mode" > "/tmp/digest-profiles/$name.csv" &
+                pid=$!
+                sleep 2
+                sample "$pid" 8 1 -file "/tmp/digest-profiles/$name.txt"
+                wait "$pid"
+              done
+            done
+          done
+          python3 scripts/summarize_digest_profiles.py /tmp/digest-profiles | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload native ARM64 profiles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-digest-profiles
+          path: /tmp/digest-profiles/
+
   benchmark:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04

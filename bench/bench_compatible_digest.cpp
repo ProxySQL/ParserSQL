@@ -112,6 +112,20 @@ void run(const char* dialect, const std::string& workload, const std::vector<std
 
 int main(int argc, char** argv) {
     std::cout << "dialect,workload,queries_per_second,queries_per_cpu_second,corpus_queries,corpus_bytes\n";
+    if (argc == 5 && std::string(argv[1]) == "profile") {
+        const std::string dialect = argv[2];
+        const std::string mode = argv[4];
+        if ((dialect != "mysql" && dialect != "pgsql") || (mode != "lowercase" && mode != "original")) {
+            std::cerr << "Invalid profile dialect or case mode\n";
+            return 1;
+        }
+        const auto queries = load_corpus(argv[3]);
+        const bool lowercase = mode == "lowercase";
+        const char* workload = lowercase ? "corpus_lowercase" : "corpus";
+        if (dialect == "mysql") run<Dialect::MySQL>("MySQL", workload, queries, lowercase, 15.0);
+        else run<Dialect::PostgreSQL>("PostgreSQL", workload, queries, lowercase, 15.0);
+        return 0;
+    }
     if (argc == 3) {
         const auto mysql = load_corpus(argv[1]);
         const auto pgsql = load_corpus(argv[2]);
@@ -123,7 +137,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc != 1) {
-        std::cerr << "Usage: " << argv[0] << " [mysql.hex pgsql.hex]\n";
+        std::cerr << "Usage: " << argv[0] << " [mysql.hex pgsql.hex]\n"
+                  << "       " << argv[0] << " profile mysql|pgsql corpus.hex lowercase|original\n";
         return 1;
     }
     for (const std::string workload : {"short", "literal", "decimal", "identifier"}) {
