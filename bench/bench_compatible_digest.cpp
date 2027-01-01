@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -14,6 +15,15 @@ using namespace sql_parser;
 
 namespace {
 using Clock = std::chrono::steady_clock;
+
+double thread_cpu_seconds() {
+    timespec ts;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) {
+        std::cerr << "Cannot read thread CPU time\n";
+        std::exit(1);
+    }
+    return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
 
 std::vector<std::string> make_queries(const std::string& workload) {
     std::mt19937 rng(42);
@@ -82,6 +92,7 @@ void run(const char* dialect, const std::string& workload, const std::vector<std
         }
     };
     run_batch();
+    const double cpu_start = thread_cpu_seconds();
     const auto start = Clock::now();
     size_t repetitions = 0;
     double seconds;
@@ -90,15 +101,17 @@ void run(const char* dialect, const std::string& workload, const std::vector<std
         ++repetitions;
         seconds = std::chrono::duration<double>(Clock::now() - start).count();
     } while (seconds < duration);
+    const double cpu_seconds = thread_cpu_seconds() - cpu_start;
     size_t input_bytes = 0;
     for (const auto& query : queries) input_bytes += query.size();
     std::cout << dialect << ',' << workload << ',' << std::fixed << std::setprecision(1)
-              << queries.size() * repetitions / seconds << ',' << queries.size() << ',' << input_bytes << '\n';
+              << queries.size() * repetitions / seconds << ',' << queries.size() * repetitions / cpu_seconds
+              << ',' << queries.size() << ',' << input_bytes << '\n';
 }
 } // namespace
 
 int main(int argc, char** argv) {
-    std::cout << "dialect,workload,queries_per_second,corpus_queries,corpus_bytes\n";
+    std::cout << "dialect,workload,queries_per_second,queries_per_cpu_second,corpus_queries,corpus_bytes\n";
     if (argc == 3) {
         const auto mysql = load_corpus(argv[1]);
         const auto pgsql = load_corpus(argv[2]);
