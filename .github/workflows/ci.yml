@@ -46,6 +46,18 @@ jobs:
           LIBRARY_PATH: "/opt/homebrew/lib"
         run: make -f Makefile clean && make -f Makefile all MYSQL_CFLAGS="-I/opt/homebrew/opt/mysql-client/include"
 
+      - name: Compare NEON and scalar digest performance
+        run: |
+          sources=(bench/bench_compatible_digest.cpp src/sql_parser/compatible_digest_mysql.cpp src/sql_parser/compatible_digest_pgsql.cpp)
+          c++ -std=c++17 -O3 -Iinclude "${sources[@]}" -o /tmp/digest-neon
+          c++ -std=c++17 -O3 -Iinclude -U__ARM_NEON "${sources[@]}" -o /tmp/digest-scalar
+          for variant in neon scalar scalar neon; do
+            echo "### $variant" >> "$GITHUB_STEP_SUMMARY"
+            echo '```csv' >> "$GITHUB_STEP_SUMMARY"
+            "/tmp/digest-$variant" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+
   benchmark:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
