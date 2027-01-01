@@ -359,6 +359,8 @@ See [PostgreSQL analysis features](docs/postgresql-analysis-features.md) for
 DISTINCT ON, FILTER, LATERAL, named windows/frames, transaction/COPY ASTs and
 `parse_all()`. [AST utility APIs](docs/ast-utilities.md) document traversal,
 owning copies, subtree replacement and context-aware parameterization.
+[SQL source tooling](docs/sql-tools.md) covers lossless tokenization, statement
+splitting, permissive lexical processing and source-preserving formatting.
 
 - **Tier 1 deep parse:** SELECT, INSERT, UPDATE, DELETE, SET, REPLACE, EXPLAIN, CALL, DO, LOAD DATA, BEGIN, START TRANSACTION
 - **PostgreSQL 19 grammar:** `REPACK`, `WAIT FOR LSN`, `CHECKPOINT (options)`, `IGNORE NULLS` / `RESPECT NULLS`, `ON CONFLICT ... DO SELECT`, `SET name TO NULL`, `COPY ... (FORMAT json)`, publications of all sequences and `EXCEPT` tables, subscriptions through a foreign server, and the five new keywords; see [`docs/compatibility/postgresql-19.md`](docs/compatibility/postgresql-19.md)
