@@ -50,7 +50,7 @@ std::string function_name(const AstNode& node, Dialect dialect) {
             const std::string name = fold_name(view(node.value()), dialect);
             if (dialect == Dialect::MySQL) {
                 for (std::string_view value : {"CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP",
-                    "CURRENT_USER", "LOCALTIME", "LOCALTIMESTAMP"}) {
+                    "CURRENT_USER", "LOCALTIME", "LOCALTIMESTAMP", "UTC_DATE", "UTC_TIME", "UTC_TIMESTAMP"}) {
                     if (name == value) return name;
                 }
             } else {

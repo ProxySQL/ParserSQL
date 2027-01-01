@@ -54,6 +54,12 @@ TEST(FunctionAnalysis, BareValueFunctions) {
     const auto mysql = analyze<Dialect::MySQL>("SELECT CURRENT_TIMESTAMP, `CURRENT_TIMESTAMP`, CURRENT_USER()");
     EXPECT_TRUE(mysql.complete);
     EXPECT_EQ(mysql.names, (std::vector<std::string>{"CURRENT_TIMESTAMP", "CURRENT_USER"}));
+    const auto utc = analyze<Dialect::MySQL>("SELECT UTC_DATE, UTC_TIME, UTC_TIMESTAMP, UTC_DATE(), UTC_TIME(), UTC_TIMESTAMP()");
+    EXPECT_TRUE(utc.complete);
+    EXPECT_EQ(utc.names, (std::vector<std::string>{"UTC_DATE", "UTC_TIME", "UTC_TIMESTAMP"}));
+    const auto quoted_utc = analyze<Dialect::MySQL>("SELECT `UTC_DATE`, `UTC_TIME`, `UTC_TIMESTAMP`");
+    EXPECT_TRUE(quoted_utc.complete);
+    EXPECT_TRUE(quoted_utc.names.empty());
     const auto pg = analyze<Dialect::PostgreSQL>("SELECT CURRENT_TIMESTAMP, CURRENT_USER, \"CURRENT_USER\"");
     EXPECT_TRUE(pg.complete);
     EXPECT_EQ(pg.names, (std::vector<std::string>{"current_timestamp", "current_user"}));
@@ -108,6 +114,7 @@ TEST(FunctionAnalysis, BareNamesInStatementContext) {
 
 TEST(FunctionAnalysis, MySQLSpecialFunctionOperands) {
     EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT POSITION('a' IN s COLLATE utf8mb4_bin)").complete);
+    EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT POSITION(1 | 2 IN '3')").complete);
     EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT CHAR(65 USING 'utf8mb4')").complete);
     EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT TRIM(FROM s)").complete);
     EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT TRIM(BOTH FROM s), TRIM('x' FROM s)").complete);
