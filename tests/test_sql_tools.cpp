@@ -63,6 +63,12 @@ TEST(SqlTools, GenericQuotedNamesAndTemplates) {
     EXPECT_EQ(text(statements.back().source), "SELECT 2;");
     EXPECT_TRUE(statements[0].terminated);
     EXPECT_FALSE(statements[0].lexical_error);
+    for (const std::string source : {"{# don't split; #} SELECT 1; SELECT 2;", "SELECT {{ {'a': 1}}}; SELECT 2;"}) {
+        check_lossless(source, {});
+        const auto batch = split_sql(source);
+        ASSERT_EQ(batch.size(), 2u);
+        EXPECT_FALSE(batch[0].lexical_error);
+    }
 }
 
 TEST(SqlTools, SplitNativeStringsAndProcedures) {
@@ -92,11 +98,17 @@ TEST(SqlTools, SplitCompoundAndTransactionDistinction) {
     EXPECT_EQ(text(generic[1].source), "SELECT 4;");
     const auto transaction = split_sql("BEGIN TRANSACTION; SELECT 1; COMMIT;");
     EXPECT_EQ(transaction.size(), 3u);
+    EXPECT_EQ(split_sql("BEGIN DEFERRABLE; SELECT 1; COMMIT;").size(), 3u);
+    EXPECT_EQ(split_sql("BEGIN NOT DEFERRABLE; SELECT 1; COMMIT;").size(), 3u);
     SqlSplitOptions mysql;
     mysql.lexer.dialect = SqlDialect::MySQL;
     const auto routine = split_sql("CREATE PROCEDURE p() BEGIN DECLARE a INT; SET a=1; END; SELECT 2;", mysql);
     ASSERT_EQ(routine.size(), 2u);
     EXPECT_EQ(text(routine[1].source), "SELECT 2;");
+    const auto nested = split_sql("/*+ note */ CREATE PROCEDURE p() BEGIN CASE WHEN 1 THEN BEGIN SELECT 1; END; END CASE; END; SELECT 3;", mysql);
+    ASSERT_EQ(nested.size(), 2u);
+    EXPECT_FALSE(nested[0].lexical_error);
+    EXPECT_EQ(text(nested[1].source), "SELECT 3;");
     EXPECT_EQ(split_sql("BEGIN; SELECT 1; COMMIT;", mysql).size(), 3u);
     const auto incomplete = split_sql("BEGIN SELECT 1; SELECT 2;");
     ASSERT_EQ(incomplete.size(), 1u);
@@ -107,6 +119,10 @@ TEST(SqlTools, SplitCompoundAndTransactionDistinction) {
     EXPECT_EQ(text(batches[3].source), "GO 2 -- repeat");
     EXPECT_TRUE(batches[3].client_command);
     EXPECT_EQ(split_sql("SELECT go FROM t; SELECT 'GO';").size(), 2u);
+    std::string columns = "SELECT ";
+    for (int i = 0; i < 40000; ++i) columns += "go,";
+    columns += "go FROM t;";
+    EXPECT_EQ(split_sql(columns).size(), 1u);
 }
 
 TEST(SqlTools, FormatCaseCommentsAndLayout) {

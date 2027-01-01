@@ -1304,14 +1304,23 @@ private:
         const char closer = cursor_[1] == '{' ? '}' : cursor_[1] == '%' ? '%' : '#';
         cursor_ += 2;
         char quote = 0;
+        size_t braces = 0;
         while (cursor_ < end_) {
             const char c = *cursor_++;
-            if (quote) {
+            if (closer == '#') {
+                if (c != '#' || cursor_ == end_ || *cursor_ != '}') continue;
+                ++cursor_;
+                return make_token(TokenType::TK_TEMPLATE, start, static_cast<uint32_t>(cursor_ - start));
+            } else if (quote) {
                 if (c == '\\' && cursor_ < end_) ++cursor_;
                 else if (c == quote) quote = 0;
             } else if (c == '\'' || c == '"') {
                 quote = c;
-            } else if (c == closer && cursor_ < end_ && *cursor_ == '}') {
+            } else if (c == '{') {
+                ++braces;
+            } else if (c == '}' && braces) {
+                --braces;
+            } else if (!braces && c == closer && cursor_ < end_ && *cursor_ == '}') {
                 ++cursor_;
                 return make_token(TokenType::TK_TEMPLATE, start, static_cast<uint32_t>(cursor_ - start));
             }
