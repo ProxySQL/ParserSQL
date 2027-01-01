@@ -115,6 +115,8 @@ TEST(FunctionAnalysis, BareNamesInStatementContext) {
 TEST(FunctionAnalysis, MySQLSpecialFunctionOperands) {
     EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT POSITION('a' IN s COLLATE utf8mb4_bin)").complete);
     EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT POSITION(1 | 2 IN '3')").complete);
+    EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT POSITION(DEFAULT | 1 IN 'x')").complete);
+    EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT POSITION(t.* | 1 IN 'x')").complete);
     EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT CHAR(65 USING 'utf8mb4')").complete);
     EXPECT_FALSE(analyze<Dialect::MySQL>("SELECT TRIM(FROM s)").complete);
     EXPECT_TRUE(analyze<Dialect::MySQL>("SELECT TRIM(BOTH FROM s), TRIM('x' FROM s)").complete);

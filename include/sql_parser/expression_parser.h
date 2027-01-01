@@ -2549,7 +2549,8 @@ private:
     AstNode* parse_position() {
         tok_.skip(); // (
         AstNode* needle = D == Dialect::MySQL ? parse_complete(Precedence::COMPARISON) : parse_json_xml_restricted();
-        if (!restricted_scalar(needle) || tok_.peek().type != TokenType::TK_IN) return syntax_error();
+        if (!restricted_scalar(needle) || (D == Dialect::MySQL && !mysql_value_expression(needle)) ||
+            tok_.peek().type != TokenType::TK_IN) return syntax_error();
         tok_.skip();
         AstNode* haystack = D == Dialect::MySQL ? parse_complete() : parse_json_xml_restricted();
         if (!(D == Dialect::MySQL ? mysql_value_expression(haystack) : restricted_scalar(haystack)) ||
