@@ -113,7 +113,7 @@ static __attribute__((target("avx2"))) inline size_t digest_lower_word_avx2(cons
 #endif
 
 #if SQL_PARSER_HAVE_NEON
-static inline bool digest_decimal_neon(const char* p, size_t count) {
+static __attribute__((noinline)) bool digest_decimal_neon(const char* p, size_t count) {
     const uint8x16_t zero = vdupq_n_u8('0');
     const uint8x16_t nine = vdupq_n_u8('9');
     while (count >= 16) {
@@ -172,9 +172,9 @@ static inline bool digest_decimal_span(const char* p, size_t count) {
  * @param room Bytes that can still be written to the result.
  * @return True if anything was copied. The caller then checks its loop conditions again.
  */
-template <typename SHARED_ST>
+template <typename SHARED_ST, bool Vectorize = false>
 static __attribute__((always_inline)) inline
-bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lowercase, ptrdiff_t room) {
+bool digest_copy_plain_impl(SHARED_ST* st, const digest_char_table& table, bool lowercase, ptrdiff_t room) {
     const uint8_t* const cls = table.cls;
     const char* q = st->q;
     char* r = st->res_cur_pos;
@@ -186,8 +186,6 @@ bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lower
     // Only try vector conversion for sufficiently long spans. A failed
     // attempt stays on the scalar path for the rest of this span.
     const char* vector_start = q + ((q_end - q >= 48) ? 16 : q_end - q);
-#elif SQL_PARSER_HAVE_NEON
-    const char* vector_start = q + ((q_end - q >= 32) ? 16 : q_end - q);
 #endif
     while (q < q_end) {
 #if SQL_PARSER_HAVE_AVX2
@@ -200,12 +198,14 @@ bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lower
             if (q == q_end) break;
         }
 #elif SQL_PARSER_HAVE_NEON
-        if (lowercase && q == vector_start && q_end - q >= 16 && (prev & DIGEST_CH_NORMAL)) {
-            const size_t copied = digest_lower_word_neon(q, r, q_end - q);
-            q += copied;
-            r += copied;
-            if (copied) prev = cls[(uint8_t)q[-1]];
-            if (q == q_end) break;
+        if constexpr (Vectorize) {
+            if (q == st->q + 16 && (prev & DIGEST_CH_NORMAL)) {
+                const size_t copied = digest_lower_word_neon(q, r, q_end - q);
+                q += copied;
+                r += copied;
+                if (copied) prev = cls[(uint8_t)q[-1]];
+                if (q == q_end) break;
+            }
         }
 #endif
         const char c = *q;
@@ -230,6 +230,27 @@ bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lower
     st->res_cur_pos = r;
     st->res_pre_pos = r - 1; // the regular code sets it before each character
     return true;
+}
+
+#if SQL_PARSER_HAVE_NEON
+template <typename SHARED_ST>
+static __attribute__((noinline)) bool digest_copy_plain_vectorized(
+    SHARED_ST* st, const digest_char_table& table, ptrdiff_t room) {
+    return digest_copy_plain_impl<SHARED_ST, true>(st, table, true, room);
+}
+#endif
+
+template <typename SHARED_ST>
+static __attribute__((always_inline)) inline
+bool digest_copy_plain(SHARED_ST* st, const digest_char_table& table, bool lowercase, ptrdiff_t room) {
+#if SQL_PARSER_HAVE_NEON
+    // Keep the vector dispatch out of the hot scalar loop for short queries
+    // and when case folding is disabled.
+    if (lowercase && st->q_len - st->q_cur_pos >= 32 && room >= 32) {
+        return digest_copy_plain_vectorized(st, table, room);
+    }
+#endif
+    return digest_copy_plain_impl(st, table, lowercase, room);
 }
 
 /**

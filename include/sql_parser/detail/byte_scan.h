@@ -50,7 +50,7 @@ __attribute__((target("avx2"))) inline size_t skip_quoted_avx2(
 #if SQL_PARSER_HAVE_NEON
 // AArch64 Advanced SIMD is available in the normal ARM64 build. Respect
 // -mgeneral-regs-only and other builds that disable NEON through the compiler.
-inline size_t skip_quoted_neon(const char* q, size_t count, char delim) {
+__attribute__((noinline)) inline size_t skip_quoted_neon(const char* q, size_t count, char delim) {
     const char* const begin = q;
     const uint8x16_t delimiter = vdupq_n_u8(static_cast<uint8_t>(delim));
     const uint8x16_t escape = vdupq_n_u8('\\');
