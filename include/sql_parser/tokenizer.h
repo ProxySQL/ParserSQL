@@ -248,6 +248,24 @@ public:
         return token;
     }
 
+    // Tooling stream: preserve trivia and all bytes consumed by an error
+    // token. Use on a freshly reset tokenizer, without mixing peek/next_token.
+    // Generic mode adds common vendor quoting and template forms to the
+    // PostgreSQL lexer. It is lexical only, and never enables a new grammar.
+    template <bool Generic = false>
+    Token next_lossless_token() {
+        Token token = scan_token<true, Generic>();
+        if (token.type == TokenType::TK_ERROR) {
+            token.source.len = static_cast<uint32_t>(cursor_ - token.source.ptr);
+            token.text = token.source;
+        }
+        if constexpr (Generic) {
+            if (token.type == TokenType::TK_IDENTIFIER && token.source.ptr == token.text.ptr)
+                token.type = mysql_keywords::lookup(token.text.ptr, token.text.len);
+        }
+        return token;
+    }
+
     Token peek() {
         if (!has_peeked_) {
             peeked_ = scan_token();
@@ -286,13 +304,20 @@ private:
         return (p < end_) ? *p : '\0';
     }
 
-    void skip_whitespace_and_comments() {
+    template <bool PreserveTrivia = false>
+    TokenType skip_whitespace_and_comments() {
         while (cursor_ < end_) {
             char c = *cursor_;
 
             // Whitespace (PostgreSQL's form feed and vertical tab below).
             if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
                 ++cursor_;
+                if constexpr (PreserveTrivia) {
+                    while (cursor_ < end_ && (*cursor_ == ' ' || *cursor_ == '\t' ||
+                           *cursor_ == '\n' || *cursor_ == '\r' ||
+                           (D == Dialect::PostgreSQL && (*cursor_ == '\f' || *cursor_ == '\v')))) ++cursor_;
+                    return TokenType::TK_WHITESPACE;
+                }
                 continue;
             }
 
@@ -310,6 +335,7 @@ private:
                 // A PostgreSQL line comment also ends at a carriage return.
                 while (cursor_ < end_ && *cursor_ != '\n' &&
                        (D == Dialect::MySQL || *cursor_ != '\r')) ++cursor_;
+                if constexpr (PreserveTrivia) return TokenType::TK_COMMENT;
                 continue;
             }
 
@@ -320,6 +346,7 @@ private:
                     hint_allowed_ = false;
                     ++cursor_;
                     while (cursor_ < end_ && *cursor_ != '\n') ++cursor_;
+                    if constexpr (PreserveTrivia) return TokenType::TK_COMMENT;
                     continue;
                 }
             }
@@ -328,7 +355,7 @@ private:
             if (c == '/' && peek_char(1) == '*') {
                 has_comments_ = true;
                 if constexpr (D == Dialect::MySQL) {
-                    if (hint_allowed_ && peek_char(2) == '+') return;
+                    if (hint_allowed_ && peek_char(2) == '+') return TokenType::TK_EOF;
                 }
                 hint_allowed_ = false;
                 const char* comment_start = cursor_;
@@ -350,6 +377,7 @@ private:
                     if (depth != 0) {
                         flag_fatal_error_at(StringRef{comment_start,
                             static_cast<uint32_t>(end_ - comment_start)});
+                        if constexpr (PreserveTrivia) return TokenType::TK_ERROR;
                     }
                 } else {
                     // MySQL: no nesting
@@ -371,6 +399,7 @@ private:
                     if (!closed) {
                         flag_fatal_error_at(StringRef{comment_start,
                             static_cast<uint32_t>(end_ - comment_start)});
+                        if constexpr (PreserveTrivia) return TokenType::TK_ERROR;
                     }
                     // MySQL and MariaDB executable comments run as SQL. Until
                     // their contents are parsed exactly, preserve any possible
@@ -381,6 +410,7 @@ private:
                             static_cast<uint32_t>(cursor_ - comment_start)});
                     }
                 }
+                if constexpr (PreserveTrivia) return TokenType::TK_COMMENT;
                 continue;
             }
 
@@ -388,10 +418,16 @@ private:
             // tab; tested last to keep the common loop short.
             if (D == Dialect::PostgreSQL && (c == '\f' || c == '\v')) {
                 ++cursor_;
+                if constexpr (PreserveTrivia) {
+                    while (cursor_ < end_ && (*cursor_ == ' ' || *cursor_ == '\t' ||
+                           *cursor_ == '\n' || *cursor_ == '\r' || *cursor_ == '\f' || *cursor_ == '\v')) ++cursor_;
+                    return TokenType::TK_WHITESPACE;
+                }
                 continue;
             }
             break;  // not whitespace or comment
         }
+        return TokenType::TK_EOF;
     }
 
     Token make_token(TokenType type, const char* text_start, uint32_t text_len,
@@ -1261,15 +1297,94 @@ private:
         return make_token(type, start, len);
     }
 
+    // Opaque template expressions can contain SQL-looking punctuation. Keep
+    // the whole fragment together for source tools, including nested quotes.
+    Token scan_template() {
+        const char* start = cursor_;
+        const char closer = cursor_[1] == '{' ? '}' : cursor_[1] == '%' ? '%' : '#';
+        cursor_ += 2;
+        char quote = 0;
+        size_t braces = 0;
+        while (cursor_ < end_) {
+            const char c = *cursor_++;
+            if (closer == '#') {
+                if (c != '#' || cursor_ == end_ || *cursor_ != '}') continue;
+                ++cursor_;
+                return make_token(TokenType::TK_TEMPLATE, start, static_cast<uint32_t>(cursor_ - start));
+            } else if (quote) {
+                if (c == '\\' && cursor_ < end_) ++cursor_;
+                else if (c == quote) quote = 0;
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (c == '{') {
+                ++braces;
+            } else if (c == '}' && braces) {
+                --braces;
+            } else if (!braces && c == closer && cursor_ < end_ && *cursor_ == '}') {
+                ++cursor_;
+                return make_token(TokenType::TK_TEMPLATE, start, static_cast<uint32_t>(cursor_ - start));
+            }
+        }
+        return make_token(TokenType::TK_ERROR, start, static_cast<uint32_t>(cursor_ - start));
+    }
+
+    Token scan_bracket_identifier() {
+        const char* start = cursor_++;
+        while (cursor_ < end_) {
+            if (*cursor_++ == ']') {
+                if (cursor_ < end_ && *cursor_ == ']') { ++cursor_; continue; }
+                return make_token(TokenType::TK_IDENTIFIER, start + 1,
+                    static_cast<uint32_t>(cursor_ - start - 2), start,
+                    static_cast<uint32_t>(cursor_ - start));
+            }
+        }
+        return make_token(TokenType::TK_ERROR, start, static_cast<uint32_t>(cursor_ - start));
+    }
+
+    Token scan_alternative_quote() {
+        const char* start = cursor_;
+        cursor_ += 2;  // q'
+        if (cursor_ == end_) return make_token(TokenType::TK_ERROR, start, 2);
+        char close = *cursor_++;
+        if (close == '[') close = ']';
+        else if (close == '(') close = ')';
+        else if (close == '{') close = '}';
+        else if (close == '<') close = '>';
+        const char* content = cursor_;
+        while (cursor_ < end_) {
+            if (*cursor_ == close && peek_char(1) == '\'') {
+                const auto length = static_cast<uint32_t>(cursor_ - content);
+                cursor_ += 2;
+                return make_token(TokenType::TK_STRING, content, length, start,
+                                  static_cast<uint32_t>(cursor_ - start));
+            }
+            ++cursor_;
+        }
+        return make_token(TokenType::TK_ERROR, start, static_cast<uint32_t>(cursor_ - start));
+    }
+
+    template <bool PreserveTrivia = false, bool Generic = false>
     Token scan_token() {
         // The usual separator is one space. Beyond it, whitespace is at most
         // ' ' and a comment starts with '-', '/' or '#': any other byte
         // begins a token right here.
-        if (cursor_ < end_ && *cursor_ == ' ') ++cursor_;
+        if constexpr (!PreserveTrivia) {
+            if (cursor_ < end_ && *cursor_ == ' ') ++cursor_;
+        }
         if (cursor_ < end_) {
             const auto first = static_cast<unsigned char>(*cursor_);
-            if (first <= ' ' || first == '-' || first == '/' || first == '#')
-                skip_whitespace_and_comments();
+            if (first <= ' ' || first == '-' || first == '/' || first == '#') {
+                if constexpr (PreserveTrivia) {
+                    const char* start = cursor_;
+                    const TokenType trivia = skip_whitespace_and_comments<true>();
+                    if (trivia != TokenType::TK_EOF) {
+                        const auto size = static_cast<uint32_t>(cursor_ - start);
+                        return Token{trivia, {start, size}, {start, size}, static_cast<uint32_t>(start - start_)};
+                    }
+                } else {
+                    skip_whitespace_and_comments();
+                }
+            }
         }
 
         if (cursor_ >= end_) {
@@ -1277,6 +1392,14 @@ private:
         }
 
         char c = *cursor_;
+
+        if constexpr (Generic) {
+            if (c == '[') return scan_bracket_identifier();
+            if (c == '`') return scan_backtick_identifier();
+            if ((c == 'q' || c == 'Q') && peek_char(1) == '\'') return scan_alternative_quote();
+            if (c == '{' && (peek_char(1) == '{' || peek_char(1) == '%' || peek_char(1) == '#'))
+                return scan_template();
+        }
 
         // Punctuation that is a token by itself in both dialects: it starts
         // no literal, comment, hint or longer operator.

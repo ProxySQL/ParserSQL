@@ -142,6 +142,10 @@ enum class TokenType : uint16_t {
     // PostgreSQL U&'...' string constant, with its optional UESCAPE clause in
     // the source span. text is the undecoded body between the quotes.
     TK_UNICODE_STRING,
+    // Tooling-only tokens. The parser's ordinary token stream skips trivia.
+    TK_WHITESPACE,
+    TK_COMMENT,
+    TK_TEMPLATE,
 };
 
 struct Token {
