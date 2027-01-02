@@ -141,9 +141,18 @@ size_t compound_end(const std::vector<Token>& tokens, size_t begin, SqlDialect d
             !keyword_is(tokens[body], "FUNCTION"))) return first.offset;
     }
     if (first.type == TokenType::TK_CREATE || (generic && first.type == TokenType::TK_WITH)) {
+        size_t signature_depth = 0;
         for (; body < tokens.size(); ++body) {
             const auto& token = tokens[body];
             if (token.type == TokenType::TK_SEMICOLON) return first.offset;
+            if (pg) {
+                if (token.type == TokenType::TK_LPAREN || token.type == TokenType::TK_LBRACKET) ++signature_depth;
+                else if ((token.type == TokenType::TK_RPAREN || token.type == TokenType::TK_RBRACKET) && signature_depth)
+                    --signature_depth;
+                if (signature_depth) continue;
+                // RETURN introduces the alternate, single-expression SQL body.
+                if (routine && keyword_is(token, "RETURN")) return first.offset;
+            }
             if (token.type == TokenType::TK_TABLE || token.type == TokenType::TK_VIEW ||
                 token.type == TokenType::TK_INDEX || token.type == TokenType::TK_DATABASE ||
                 token.type == TokenType::TK_SCHEMA) {
@@ -172,17 +181,37 @@ size_t compound_end(const std::vector<Token>& tokens, size_t begin, SqlDialect d
     } else return first.offset;
     if (body == tokens.size() || tokens[body].type != TokenType::TK_BEGIN) return first.offset;
     std::vector<TokenType> blocks{TokenType::TK_BEGIN};
+    TokenType previous = TokenType::TK_BEGIN;
+    bool statement_start = false;
+    size_t nested_start = pg ? next_significant(tokens, body) : body;
     for (size_t i = body + 1; i < tokens.size(); ++i) {
         const auto& token = tokens[i];
+        if (pg) {
+            if (trivia(token)) continue;
+            const bool qualified = previous == TokenType::TK_DOT;
+            previous = token.type;
+            if (qualified) {
+                statement_start = false;
+                continue;
+            }
+            // Only a statement boundary can introduce a nested SQL body.
+            if (i == nested_start || token.type == TokenType::TK_SEMICOLON) {
+                statement_start = true;
+                continue;
+            }
+        }
         if (token.type == TokenType::TK_CASE) blocks.push_back(token.type);
         else if (token.type == TokenType::TK_BEGIN) {
             const size_t next = next_significant(tokens, i);
-            if (!pg || (next < tokens.size() && keyword_is(tokens[next], "ATOMIC"))) blocks.push_back(token.type);
+            if (!pg || (statement_start && next < tokens.size() && keyword_is(tokens[next], "ATOMIC"))) {
+                blocks.push_back(token.type);
+                if (pg) nested_start = next;
+            }
         }
         else if (token.type == TokenType::TK_END) {
             const size_t next = next_significant(tokens, i);
-            const bool end_case = next < tokens.size() && tokens[next].type == TokenType::TK_CASE;
-            bool end_control = next < tokens.size() && (tokens[next].type == TokenType::TK_IF ||
+            const bool end_case = !pg && next < tokens.size() && tokens[next].type == TokenType::TK_CASE;
+            bool end_control = !pg && next < tokens.size() && (tokens[next].type == TokenType::TK_IF ||
                 tokens[next].type == TokenType::TK_FOR || keyword_is(tokens[next], "LOOP") ||
                 keyword_is(tokens[next], "WHILE") || keyword_is(tokens[next], "REPEAT"));
             if (blocks.back() == TokenType::TK_CASE && next < tokens.size() && tokens[next].type == TokenType::TK_FOR) {
@@ -202,6 +231,7 @@ size_t compound_end(const std::vector<Token>& tokens, size_t begin, SqlDialect d
             else blocks.pop_back();
             if (blocks.empty()) return static_cast<size_t>(token.offset) + token.source.len;
         }
+        statement_start = false;
     }
     // The block began but never closed. Keep its tail together and report
     // the unfinished frame rather than splitting at its internal semicolons.
@@ -344,6 +374,18 @@ std::string format_sql(std::string_view sql, const SqlFormatOptions& options) {
         }
         if (token.type == TokenType::TK_RPAREN && depth) --depth;
         if (removed_comment) {
+            // Separating adjacent minus tokens before a new whitespace
+            // separator prevents MySQL from reading them as a line comment.
+            if (options.lexer.dialect == SqlDialect::MySQL && previous && previous->type == TokenType::TK_MINUS) {
+                size_t start = out.size();
+                while (start && out[start - 1] == '-') --start;
+                const size_t count = out.size() - start;
+                if (count > 1) {
+                    out.resize(start);
+                    out += '-';
+                    for (size_t n = 1; n < count; ++n) out += " -";
+                }
+            }
             if (previous && (previous->type == TokenType::TK_STRING || previous->type == TokenType::TK_UNICODE_STRING) &&
                 (token.type == TokenType::TK_STRING || token.type == TokenType::TK_UNICODE_STRING) &&
                 options.lexer.dialect != SqlDialect::MySQL && removed_newline && pending.find('\n') == std::string::npos) {

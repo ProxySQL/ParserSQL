@@ -132,6 +132,18 @@ TEST(SqlTools, SplitCompoundAndTransactionDistinction) {
     }
     EXPECT_EQ(split_sql("BEGIN; SELECT 1; COMMIT;", pg).size(), 3u);
     EXPECT_EQ(split_sql("CREATE TABLE t (begin int, atomic int); SELECT 1;", pg).size(), 2u);
+    for (const std::string source : {
+        "CREATE FUNCTION f(begin atomic) RETURNS int LANGUAGE SQL RETURN 1; SELECT 2;",
+        "CREATE FUNCTION f() RETURNS int LANGUAGE SQL RETURN begin atomic; SELECT 2;",
+        "CREATE FUNCTION f() RETURNS int LANGUAGE SQL BEGIN ATOMIC SELECT 1 FROM begin atomic; END; SELECT 2;",
+        "CREATE FUNCTION f() RETURNS int LANGUAGE SQL BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END if; END; SELECT 2;",
+        "CREATE FUNCTION f() RETURNS int LANGUAGE SQL BEGIN ATOMIC SELECT t.end FROM t; END; SELECT 2;",
+        "CREATE FUNCTION f() RETURNS int LANGUAGE SQL BEGIN ATOMIC BEGIN ATOMIC SELECT 1; END; SELECT 2; END; SELECT 2;"}) {
+        const auto batch = split_sql(source, pg);
+        ASSERT_EQ(batch.size(), 2u) << source;
+        EXPECT_FALSE(batch[0].lexical_error);
+        EXPECT_EQ(text(batch[1].source), "SELECT 2;");
+    }
     SqlSplitOptions mysql;
     mysql.lexer.dialect = SqlDialect::MySQL;
     const auto routine = split_sql("CREATE PROCEDURE p() BEGIN DECLARE a INT; SET a=1; END; SELECT 2;", mysql);
@@ -177,6 +189,11 @@ TEST(SqlTools, FormatCaseCommentsAndLayout) {
     EXPECT_EQ(format_sql("select x from t.select", options), "SELECT x FROM t.select");
     EXPECT_EQ(format_sql("select x from t./* comment */select", options), "SELECT x FROM t. select");
     EXPECT_EQ(format_sql("select delimiter from t", options), "SELECT delimiter FROM t");
+    for (bool strip : {false, true}) {
+        options.strip_whitespace = strip;
+        EXPECT_EQ(format_sql("select 2--/*c*/1", options), "SELECT 2- - 1");
+        EXPECT_EQ(format_sql("select 2---/*c*/1", options), "SELECT 2- - - 1");
+    }
     options.strip_comments = false;
     options.strip_whitespace = true;
     EXPECT_EQ(format_sql("SELECT 1--\n", options), "SELECT 1--\n");
